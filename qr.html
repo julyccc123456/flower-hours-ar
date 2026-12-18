@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>展台二维码 · 桂花入笺</title>
+<link rel="icon" href="assets/flower.svg">
+<link rel="stylesheet" href="qr.css">
+</head>
+<body>
+<main>
+ <img src="assets/flower.svg" alt="" width="36" height="36">
+ <h1>桂花入笺</h1>
+ <form id="entry">
+  <label for="address">游客体验页网址</label>
+  <div class="row">
+   <input id="address" type="url" placeholder="https://" spellcheck="false" required autocomplete="off" aria-label="游客体验页 HTTPS 网址">
+   <button type="submit">生成二维码</button>
+  </div>
+ </form>
+ <p id="notice" role="status"></p>
+ <section id="ready" hidden>
+  <canvas id="code" aria-label="桂花入笺游客体验二维码"></canvas>
+  <p id="target"></p>
+  <a id="save" download="桂花入笺_展台二维码.png">下载二维码</a>
+ </section>
+ <nav><a href="index.html">打开体验页</a><a href="print.pdf">打印花笺</a></nav>
+</main>
+<script src="pair-qr.js"></script><script src="qr.js"></script>
+</body>
+</html>

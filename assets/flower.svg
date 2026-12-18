@@ -1,0 +1,13 @@
+<svg width="100" height="100" viewBox="-6 -6 12 12" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+ <path id="petal" d="M0 -.2 C-3.8 -2 -3.1 -5.6 -.35 -5.3 C2.8 -5.7 3.55 -2.2 0 -.2Z"/>
+ <g id="osmanthus">
+  <use xlink:href="#petal"/>
+  <use xlink:href="#petal" transform="rotate(90)"/>
+  <use xlink:href="#petal" transform="rotate(180)"/>
+  <use xlink:href="#petal" transform="rotate(270)"/>
+  <circle r="1.16" fill="#fffbf1"/>
+ </g>
+</defs>
+<use xlink:href="#osmanthus" transform="rotate(25)" fill="#ffc34b"/>
+</svg>

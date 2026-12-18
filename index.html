@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>桂花入笺 · 十二花时</title><meta name="theme-color" content="#e4ebe0">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="assets/flower.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
+<defs>
+<symbol id="v-audio" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4ZM16.5 8.9a4.7 4.7 0 0 1 0 6.2M19 6a8.8 8.8 0 0 1 0 12"/></symbol>
+<symbol id="v-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4ZM17 10l5 5m-5 0 5-5"/></symbol>
+<symbol id="v-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+<symbol id="v-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.25 9a2.8 2.8 0 1 1 4.6 2.24C12.5 12.3 12 12 12 14m0 3h.01"/></symbol>
+<symbol id="v-camera" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="v-scan" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M2.5 12h19"/><path d="M12 6v3m0 6v3"/></symbol>
+<symbol id="v-again" viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 0 7M4 3v6h6"/></symbol>
+<symbol id="v-tea" viewBox="0 0 24 24"><path d="M3 9h15c0 6-2 9-6 10H9c-4-1-6-4-6-10Zm15 1c6-2 5 5-1 5M4 21h14M9 2q-2 1 0 2t0 2m5-4q-2 1 0 2t0 2"/></symbol>
+</defs></svg>
+<main id="world" class="lobby" data-phase="wait">
+ <video aria-hidden="true" id="camera" playsinline muted autoplay></video>
+ <canvas id="scene" aria-label="桂花入笺互动场景"></canvas>
+ <header>
+  <div class="liveTools">
+   <button type="button" id="auto" aria-pressed="true"><i aria-hidden="true"></i>自动召唤</button>
+   <label id="lensLabel" hidden>换镜头<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><select id="lens" aria-label="选择相机镜头"></select></label>
+  </div>
+  <nav><button id="audio" class="round" title="关闭声音" aria-label="关闭声音"><svg><use href="#v-audio"/></svg></button><button id="help" class="round" title="玩法说明" aria-label="玩法说明"><svg><use href="#v-help"/></svg></button></nav>
+ </header>
+ <div class="message" id="message" aria-live="polite"></div>
+ <div id="guide"><b></b><b></b><b></b><b></b></div>
+ <section id="guidance" aria-live="polite"></section>
+ <button id="repick" class="pill" hidden>换张照片</button><div id="controls">
+  <div class="actions" id="petActions">
+    <button id="pour" class="navbtn"><svg><use href="#v-tea"/></svg>请她倒茶</button>
+    <button id="shot" class="capture" aria-label="拍照留念"><svg><use href="#v-camera"/></svg></button>
+    <button id="reset" class="navbtn"><svg><use href="#v-again"/></svg>重新召唤</button>
+  </div>
+ </div>
+ <button id="leave" class="pill">返回</button>
+ <button class="pill" id="usePaper" hidden>免相机召唤</button>
+ <button class="pill primary" id="pairAgain" hidden>再次召唤</button>
+ <section id="welcome" aria-labelledby="pairTitle" hidden>
+  <div class="welcomeArt" aria-hidden="true">
+   <img class="paper" src="assets/letter.svg" alt="" width="720" height="468">
+   <img class="hare" src="assets/hug.svg" alt="" width="204" height="162">
+  </div>
+  <div class="welcomeText" aria-live="polite">
+   <h2 id="pairTitle">桂花入笺</h2>
+   <p id="pairSub"></p>
+  </div>
+  <div class="welcomeActions">
+   <button class="pill primary" id="goCam"><svg><use href="#v-scan"/></svg><span id="camText">开启相机</span></button>
+   <button class="secondary" id="goPaper">免相机召唤</button>
+   <button class="secondary" id="pick" hidden>从照片识别花笺</button>
+  </div>
+ </section>
+ <div id="loading"><img src="assets/flower.svg" alt=""><p id="waiting" role="status">正在展开花笺</p><section id="slow" hidden><button class="pill primary" id="reload">重新加载</button><input readonly type="text" aria-label="体验网址" value=""></section></div>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle">
+ <button id="close" aria-label="关闭" class="round"><svg><use href="#v-close"/></svg></button>
+ <h2 id="modalTitle">花笺</h2>
+ <div class="pane" id="cardPane" hidden>
+   <div class="cardGrid">
+    <button id="enlarge" title="放大花笺" aria-label="放大花笺"><img src="assets/card.png" alt="十二花时 · 八月桂花笺" loading="lazy"></button>
+    <section>
+      <a class="print" href="print.pdf" target="_blank" rel="noopener">打印花笺</a>
+      <button class="copy" id="copyURL">复制体验链接</button>
+      <input id="direct" readonly aria-label="可复制的网址" hidden>
+    </section>
+   </div>
+ </div>
+ <div class="pane" id="helpPane" hidden>
+ <p>让一张花笺的蓝框完整入镜，停稳一两秒。遇到反光时，轻点花心定位。</p>
+ <button class="print" id="helpCard">查看花笺</button><button class="print alt" id="fromPhoto">从照片识别花笺</button>
+ </div>
+ <div class="pane" id="tipsPane" hidden>
+ <p>轻点花神送爱心，长按看她歪头，双击请她倒茶。</p>
+ <p class="muted">相机画面和合影仅在本机处理</p>
+ </div>
+ <div class="pane" id="photoPane" hidden>
+ <img id="memory" alt="桂花神合影"><a id="savePhoto" download="桂花入笺_合影.png" class="print">保存合影</a>
+ </div>
+</dialog>
+<input id="file" type="file" accept="image/*" hidden>
+<script src="boot.js"></script>
+<script src="chime.js"></script><script src="tracker.js"></script><script src="actor.js"></script><script src="app.js"></script>
+</body></html>

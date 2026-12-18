@@ -1,0 +1,17 @@
+@font-face{font-family:Flora;src:url("assets/Flora.otf") format("opentype");font-display:swap}
+*{box-sizing:border-box}
+body{background:#e4ebe0;color:#493022;margin:0;font:16px/1.55 "PingFang SC","Microsoft YaHei",sans-serif;text-align:center}
+main{width:min(calc(100% - 34px),490px);margin:6vh auto 28px}
+h1{font:34px/1.4 Flora,serif;letter-spacing:.12em;color:#305e54;margin:.12em 0 .85em}
+label{text-align:left;display:block;font-size:15px;margin-bottom:.45em}
+.row,nav{display:flex;align-items:center;gap:9px;justify-content:center}
+input,button,#save{background:#fffaf0;color:inherit;padding:10px 15px;border:1px solid #c6a471;border-radius:22px;font:inherit}
+input{min-width:0;flex:1}
+button,#save{cursor:pointer;background:#ffd477}
+button{white-space:nowrap}
+#save{display:inline-block;text-decoration:none;padding:10px 30px}
+#notice{color:#7c4130}
+#code{display:block;margin:24px auto 0;width:min(245px,72vw);image-rendering:pixelated}
+#target{font-size:14px;color:#594736;overflow-wrap:anywhere}
+nav{margin-top:24px;gap:25px}
+nav a{color:#305e54;text-underline-offset:4px}
