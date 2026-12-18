@@ -4,9 +4,14 @@
 
 const $=id=>document.getElementById(id), scene=$('scene'), c=scene.getContext('2d',{alpha:false}), world=$('world'), modal=$('modal'), video=$('camera');
 const {abs,PI,sin,cos,min,max,hypot,sqrt,pow}=Math, tau=2*PI, clamp=(x,a=0,b=1)=>min(b,max(a,x)), mix=(a,b,t)=>a+(b-a)*t, ease=x=>(x=clamp(x),x*x*(3-2*x)),smooth=(a,b,t)=>ease((t-a)/(b-a));
-const pic={}, pending=[], local=window.FlowerFiles||{};
-for(let name of ['letter.svg','flower.svg','hug.svg']){
- const im=new Image();pic[name.split('.')[0]]=im;pending.push(new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=local[name]||'assets/'+name+''}))
+const pic={letter:document.querySelector('img.paper'),flower:document.querySelector('#loading img'),hug:document.querySelector('img.hare')};
+let waitingForPet=false, teaPending=false, sequence=0, retryPortraitAt=0;
+const inWeChat=/MicroMessenger/i.test(navigator.userAgent);
+// The inline card is already usable. Restore the full wordmark when available.
+function fullCard(){
+ const im=new Image();
+ im.onload=()=>{pic.letter=im;document.querySelector('img.paper').src=im.src};
+ im.src='assets/letter.svg';
 }
 let W,H,R,mode='paper',phase='wait',time=0,lastTick=0,birth=0,tea=-30,heart=-30,hop=-30,tilt=-30,pop=-30,toast=-30,toastText='',audio=true;
 let stream=null, sourcePhoto=null, request=0, seen=-99, quad=null, detectionAt=-100, camReady=false;
@@ -30,6 +35,7 @@ function setPhase(s){phase=s;world.dataset.phase=s}
 function sound(n){Chime.unlock();Chime.play(n)}
 function note(msg,d=2.6){toast=time+d;toastText=msg}
 function reset(){
+ waitingForPet=false;teaPending=false;sequence++;
  flight=-1;autoStart=quad?time:-1;autoHits=0;scanStart=time;
  Chime.clear();press=null;tea=heart=hop=tilt=pop=toast=-30;clickAt=-9999;actorSpot=bunnySpot=null;setPhase('wait');lastTick=performance.now()
 }
@@ -37,13 +43,13 @@ function oval(x,y,a,b,color,lw=0){
  if(a<=0||b<=0)return;c.beginPath();c.ellipse(x,y,a,b,0,0,tau);
  if(lw){c.strokeStyle=color;c.lineWidth=lw;c.stroke()}else{c.fillStyle=color;c.fill()}
 }
-function sprite(img,x,y,w,rot=0,h=w){c.save();c.translate(x,y);c.rotate(rot);c.drawImage(img,-w/2,-h/2,w,h);c.restore()}
+function sprite(img,x,y,w,rot=0,h=w){if(!img.naturalWidth)return;c.save();c.translate(x,y);c.rotate(rot);c.drawImage(img,-w/2,-h/2,w,h);c.restore()}
 // Keep the same upright paper, proportions and flower centre as the desktop.
 function paperBoard(progress){
  const w=min(W*.86,H*.64,510),h=w*468/720,x=W/2;
  const y=mix(H*.465,H*(H<480?.547:.603),clamp(progress));
  c.fillStyle='#e4ebe0';c.fillRect(0,0,W,H);
- c.drawImage(pic.letter,x-w/2,y-h/2,w,h);
+ if(pic.letter.naturalWidth)c.drawImage(pic.letter,x-w/2,y-h/2,w,h);
  return {x,y,w,h}
 }
 function quadPoint(q,u,v){
@@ -195,6 +201,7 @@ function bubble(x,y,text){let b=$('message');put(b,text);b.style.left=clamp(x,mi
 function render(t){
  if(inLobby)return;
  
+ if(waitingForPet&&FlowerActor.ready)awaken();
  const live=mode!=='paper',age=phase==='wait'?-100:t-birth;
  c.setTransform(R,0,0,R,0,0);focus=false;
  if(phase==='wake'&&age>=2.55)setPhase('pet');
@@ -204,7 +211,7 @@ function render(t){
  if(o){
   centerX=o.x;centerY=o.y;unit=o.w;
   if(phase==='wait'){
-   const progress=autoMove(t);
+   const progress=waitingForPet?-1:autoMove(t);
    if(progress>=1)awaken();
    else if(mode==='camera'&&automatic&&!manual)msg='稍停一下';
   }else{
@@ -216,10 +223,15 @@ function render(t){
   msg=mode==='photo'?'轻点照片里的花心':camReady?(t-scanStart>3.7?'轻点花心手动定位':'让一张花笺的蓝框完整入镜'):'正在开启相机';
  }
  if(!focus)put($('message'),'');
+ if(waitingForPet&&o){
+   msg='正在接花神';
+   if(t>retryPortraitAt){retryPortraitAt=t+7;FlowerActor.backup()}
+ }else if(!o)waitingForPet=false;
  const waiting=phase==='wait',confirm=waiting&&!!o&&(manual||!automatic||mode!=='camera');
  $('pairAgain').hidden=!confirm;
  $('usePaper').hidden=!waiting||confirm||mode!=='camera';
- $('pour').disabled=!o||t-tea<5;$('shot').disabled=!o;
+ if(teaPending)msg='正在备茶';
+ $('pour').disabled=teaPending||!o||t-tea<5;$('shot').disabled=!o;
  $('repick').hidden=!(mode==='photo'&&!o);put($('guidance'),toast>t?toastText:msg);
 }
 function loop(stamp){
@@ -231,9 +243,21 @@ function loop(stamp){
 }
 function awaken(){
  if(inLobby||phase!=='wait'||(mode!=='paper'&&!quad))return;
+ if(!FlowerActor.ready){waitingForPet=true;return}
+ waitingForPet=false;FlowerActor.eyes();FlowerActor.prepareTea();
  flight=-1;birth=time;toast=-9;setPhase('wake');sound('awaken')
 }
-function teaTime(){if(time-tea<5||!actorSpot)return;tea=time;heart=-30;clickAt=-9999;sound('tea')}
+async function teaTime(){
+ if(time-tea<5||!actorSpot||teaPending)return;
+ if(!FlowerActor.teaReady){
+  const id=sequence;teaPending=true;
+  const ok=await FlowerActor.prepareTea();
+  if(id!==sequence)return;
+  teaPending=false;
+  if(!ok){note('茶还没备好，请再点一次');return}
+ }
+ tea=time;heart=-30;clickAt=-9999;sound('tea')
+}
 function watch(e){
  if(actorSpot){let s=actorSpot;lookTime=time;pX=clamp((e.clientX-s.x)/s.w*2,-1,1);pY=clamp((e.clientY-s.y+s.h*.6)/s.h*2,-1,1)}
 }
@@ -311,9 +335,9 @@ async function camera(requested=''){
  const previous=deviceId;
  stopCamera(!!requested);change('camera');const key=request;
  $('lens').disabled=true;
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){error('请用系统浏览器打开 HTTPS 网页');return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){error(inWeChat?'请点右上角「···」，在浏览器中打开':'请用系统浏览器打开 HTTPS 网页');return}
  // A WebView can leave a permission prompt unresolved indefinitely.
- const timeout=setTimeout(()=>{if(key===request&&!camReady)error('相机启动超时')},18000);
+ const timeout=setTimeout(()=>{if(key===request&&!camReady)error(inWeChat?'请点右上角「···」，在浏览器中打开':'相机启动超时，请重试')},15000);
  const open=async(id,plain=false)=>{
   const v=id?{deviceId:{exact:id}}:{facingMode:{ideal:'environment'}};
   if(!plain)Object.assign(v,{width:{ideal:1280},height:{ideal:960},resizeMode:{ideal:'none'}});
@@ -335,6 +359,7 @@ async function camera(requested=''){
   }
   if(key!==request){stopStream(s);return}
   const track=s.getVideoTracks()[0];stream=s;video.srcObject=s;
+  video.muted=true;video.playsInline=true;
   track.onended=()=>{if(key===request)error('取景已中断')};
   await video.play();if(key!==request)return;
   await Promise.race([wideZoom(track),new Promise(resolve=>setTimeout(resolve,430))]);if(key!==request)return;
@@ -360,7 +385,10 @@ function dialog(id,title){
  document.querySelectorAll('.pane').forEach(el=>el.hidden=el.id!==id&&!(el.id==='tipsPane'&&(id==='helpPane')));
  if(!modal.open)modal.showModal()
 }
-function card(){$('direct').value=new URL('index.html',location.href).href;$('direct').hidden=true;put($('copyURL'),'复制体验链接');dialog('cardPane','八月桂花笺')}
+function card(){
+ const preview=$('enlarge').querySelector('img');
+ if(!preview.hasAttribute('src'))preview.src=preview.dataset.src;
+ $('direct').value=new URL('index.html',location.href).href;$('direct').hidden=true;put($('copyURL'),'复制体验链接');dialog('cardPane','八月桂花笺')}
 $('copyURL').onclick=async()=>{
  let url=$('direct');
  try{await navigator.clipboard.writeText(url.value);put($('copyURL'),'链接已复制')}
@@ -397,7 +425,11 @@ function pauseCamera(){
  }
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseCamera();else lastTick=performance.now()});
-addEventListener('pagehide',()=>{pauseCamera();if(stream||mode==='camera')paper()});
+addEventListener('pagehide',()=>{
+ // Cancel even a pending permission request before the page enters the back/forward cache.
+ if(selecting||stream||mode==='camera'){paper();selecting=false;showLobby('桂花入笺')}
+ Chime.clear();
+});
 let inLobby=true,selecting=false;
 function showLobby(title,body=''){
  inLobby=true;world.classList.add('lobby');
@@ -421,7 +453,13 @@ async function enterSolo(useCamera){
  if(!useCamera){paper();reveal();awaken();return}
  selecting=true;$('goCam').disabled=true;put($('camText'),'正在开启相机');
  const started=camera(),key=request;
- await started;
+ // Let visitors retry by gesture if an embedded browser ignores the automatic prompt.
+ const manualRetry=setTimeout(()=>{
+  if(key!==request||!selecting||camReady)return;
+  put($('camText'),'轻点开启相机');$('goCam').disabled=false;
+  if(inWeChat)put($('pairSub'),'也可点右上角「···」，在浏览器中打开')
+ },4200);
+ await started;clearTimeout(manualRetry);
  if(key!==request||!selecting)return;
  if(camReady)reveal()
 }
@@ -433,15 +471,23 @@ function choosePaper(){
  enterSolo(false)
 }
 
-$('goCam').onclick=()=>{sound('tap');enterSolo(true)};
+$('goCam').onclick=()=>{
+ if(selecting){stopCamera();selecting=false}
+ put($('pairSub'),'');sound('tap');enterSolo(true)
+};
 $('goPaper').onclick=$('usePaper').onclick=()=>{sound('tap');choosePaper()};
 put($('pairAgain'),'召唤花神');$('pairAgain').onclick=awaken;
-Promise.all([...pending,FlowerActor.ready]).then(()=>{
+function start(){
+ if(document.hidden)return;
+ document.removeEventListener('visibilitychange',start);
  lastTick=performance.now();showLobby('桂花入笺');
- $('loading').hidden=true;requestAnimationFrame(loop);
+ window.finishBoot();requestAnimationFrame(loop);
  const mobile=/Android|iPhone|iPod|iPad|Mobile|HarmonyOS|OpenHarmony|HUAWEI/i.test(navigator.userAgent)
     || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
     || (navigator.maxTouchPoints>0 && matchMedia('(pointer: coarse)').matches);
- if(mobile)enterSolo(true)
-}).catch(()=>window.offerRetry(true));
+ if(mobile)enterSolo(true);
+ setTimeout(()=>{if(inLobby||mode==='paper')fullCard()},mobile?1600:0);
+}
+if(document.hidden)document.addEventListener('visibilitychange',start);
+else start();
 })();

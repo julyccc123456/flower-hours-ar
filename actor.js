@@ -11,15 +11,31 @@
   const band = (x,l,r,pad) => smooth(l-pad,l,x)*(1-smooth(r,r+pad,x));
   const interval = (t,a,b,c,d) => smooth(a,b,t)*(1-smooth(c,d,t));
   const curve = (v,p) => Math.exp(-Math.pow(v/p,2));
-  const spriteBase = ((document.currentScript&&document.currentScript.src)||'').replace(/[^/]*$/,'')+'assets/';
-  const stills = {};
+  const stills = {}, inflight = {};
+  // A slow or missing pose never prevents the scanner or the seated portrait.
   function preload(file) {
-    return new Promise((resolve,reject) => {
-      const image = new Image();
-      image.onload=()=>{stills[file]=image;resolve(image)};
-      image.onerror=()=>reject(new Error('无法载入角色素材 '+file));
-      image.src=(window.FlowerActorURLs||{})[file]||spriteBase+file;
+    if(stills[file])return Promise.resolve(stills[file]);
+    if(inflight[file])return inflight[file];
+    const task=new Promise((resolve,reject)=>{
+      function load(attempt){
+        const im=new Image();
+        const timer=setTimeout(fail,6500);
+        function clear(){clearTimeout(timer);im.onload=im.onerror=null}
+        function fail(){
+          clear();im.removeAttribute('src');
+          if(!attempt)setTimeout(()=>load(1),350);
+          else reject(new Error(file));
+        }
+        im.onerror=fail;
+        im.onload=()=>{clear();stills[file]=im;resolve(im)};
+        im.src='assets/'+file+(attempt?'?retry='+Date.now():'');
+      }
+      load(0);
     });
+    inflight[file]=task;
+    const done=()=>{delete inflight[file]};
+    task.then(done,done);
+    return task;
   }
   function surface(w,h,read=false){
     const el=document.createElement('canvas');
@@ -209,17 +225,37 @@
     }
   }
 
-  let loaded=false, skins=[],fallback=false;
   const files=['img_kid7.png','pour07.png','serve07.png','eyes.webp','tea-cup.png'];
-  const ready=Promise.all(files.map(preload)).then(images=>{
-    try {skins=images.slice(0,3).map((im,i)=>new Skin(im,i,images[3]))}
-    catch(e){
-      if(e.name!=='SecurityError')throw e;
-      // An unpacked file:// page can display local images without permitting pixel reads.
-      fallback=true;
-    }
-    loaded=true;
-  });
+  let loaded=false, teaLoaded=false, skins=[], fallback=false, eyeTask=null, teaTask=null;
+  function install(index){
+    try{ skins[index]=new Skin(stills[files[index]],index,stills[files[3]]) }
+    catch(_){ fallback=true }
+  }
+  function eyes(){
+    if(eyeTask || !loaded)return;
+    eyeTask=preload(files[3]).then(()=>install(0)).catch(()=>{eyeTask=null});
+  }
+  function prepareTea(){
+    if(teaLoaded)return Promise.resolve(true);
+    if(!teaTask)teaTask=Promise.all([files[1],files[2],files[4]].map(preload)).then(()=>{
+      install(1);install(2);teaLoaded=true;return true;
+    }).catch(()=>{teaTask=null;return false});
+    return teaTask;
+  }
+  // mount() runs from the HTML tail. If the response is cut short,
+  // use the standalone portrait without reloading the camera.
+  function usePortrait(im){
+    if(loaded)return;
+    stills[files[0]]=im;loaded=true;eyes();
+  }
+  function backup(){
+    if(!loaded)preload(files[0]).then(usePortrait,()=>{});
+  }
+  function mount(url){
+    const im=new Image();
+    im.onload=()=>usePortrait(im);im.onerror=backup;im.src=url;
+  }
+  setTimeout(backup,6500);
 
   function steam(c,x,y,t,width,light) {
     c.save();c.lineCap='round';
@@ -284,7 +320,7 @@
   function draw(c,t,opt={}) {
     if(!loaded)return;
     const tea=opt.tea==null?-1:opt.tea;
-    const hasTea=tea>=0&&tea<5;
+    const hasTea=teaLoaded&&tea>=0&&tea<5;
     const pose=!hasTea||tea<.27||tea>=4.77?0:tea<2.58?1:2;
     const greet=clamp(+opt.greet||0);
     const touch=clamp(+opt.smile||0);
@@ -329,7 +365,7 @@
       pose===1?-.143*bob:serve
     ];
     let image=stills[files[pose]];
-    if(!fallback){
+    if(skins[pose]){
       const rig=skins[pose];
       rig.expression(frame,mou);
       rig.update(joint);
@@ -348,7 +384,7 @@
     }
     if(!pose){
       c.drawImage(image,0,0,256,328);
-      if(fallback)c.drawImage(stills['eyes.webp'],frame%9*104,Math.floor(frame/9)*40,104,40,84,136,104,40);
+      if(!skins[0]&&stills['eyes.webp'])c.drawImage(stills['eyes.webp'],frame%9*104,Math.floor(frame/9)*40,104,40,84,136,104,40);
     } else {
       const shift=smooth(2.24,2.96,tea);
       const cx=128+23*smooth(.24,.7,tea)*(1-shift);
@@ -362,5 +398,7 @@
     }
     c.restore();
   }
-  window.FlowerActor=Object.freeze({ready,draw,get mesh(){return loaded&&!fallback}});
+  window.FlowerActor=Object.freeze({mount,draw,backup,eyes,prepareTea,
+    get ready(){return loaded},get teaReady(){return teaLoaded},
+    get mesh(){return !!skins[0]&&!fallback}});
 })();
