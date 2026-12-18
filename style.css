@@ -19,14 +19,14 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 #world,#scene,#loading{position:fixed;inset:0;width:100%;height:100%;user-select:none;overflow:hidden}
 #scene{touch-action:none;background:var(--paper)}
 #camera{position:absolute;width:2px;height:2px;opacity:.01;pointer-events:none}
-#world[data-phase=pet] #scene{cursor:pointer}
-.pill,.print,.round,.capture,.navbtn,.liveTools>*{background:var(--ivory);border:1px solid var(--line);color:var(--ink);border-radius:32px;gap:7px;white-space:nowrap;letter-spacing:.04em}
+
+.pill,.print,.round,.navbtn,.liveTools>*{background:var(--ivory);border:1px solid var(--line);color:var(--ink);border-radius:32px;gap:7px;white-space:nowrap;letter-spacing:.04em}
 .pill,.print{min-height:46px;padding:0 clamp(18px,3vw,32px);font-weight:500}
 .round{width:42px;height:42px;border-radius:50%}
-.primary,.capture,.print:not(.alt){background:var(--gold);border-color:#cc903f;color:#4d2d18}
+.primary,.print:not(.alt){background:var(--gold);border-color:#cc903f;color:#4d2d18}
 .secondary{font-size:16px;min-height:44px;letter-spacing:.04em;color:#734c27}
 @media(hover:hover){
- .pill:hover,.round:hover,.navbtn:hover,.print:hover,.capture:hover{background:#ffebb9}
+ .pill:hover,.round:hover,.navbtn:hover,.print:hover{background:#ffebb9}
  .secondary:hover,.copy:hover{text-decoration:underline;text-underline-offset:5px}
 }
 
@@ -70,20 +70,24 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 header,nav,.actions,.liveTools{display:flex;align-items:center}
 header{position:absolute;top:var(--top);left:var(--edge);right:var(--edge);justify-content:space-between;pointer-events:none}
 nav{gap:8px;pointer-events:auto;margin-left:auto}
-.paired #leave,.lobby header,.lobby #controls,.lobby #disconnect,.lobby #leave,.lobby #guidance,.lobby #message,.lobby #pairAgain,.lobby #usePaper,.lobby #guide,.lobby #repick{display:none!important}
+.paired #leave,.lobby header,.lobby #controls,.lobby #disconnect,.lobby #leave,.lobby #guidance,.lobby #pairAgain,.lobby #usePaper,.lobby #guide,.lobby #repick{display:none!important}
 #guidance,.message{position:absolute;pointer-events:none;left:50%;text-align:center;transform:translate(-50%,-50%);line-height:1.55;font-size:16px;letter-spacing:.04em;width:max-content;max-width:93%;text-wrap:balance}
 #guidance{top:79%;color:var(--leaf)}
-#guidance:empty,.message:empty{display:none}
+#guidance:empty,.message:empty,.lobby .message{display:none}
 .message{border-radius:20px;padding:9px 19px;font:clamp(16px,2.3vh,21px)/1.5 var(--serif);background:var(--ivory);color:var(--ink)}
 .message:after{content:'';width:11px;height:11px;bottom:-5px;left:48%;position:absolute;transform:rotate(45deg);background:var(--ivory)}
+#world:not(.live) .message{background:#fffdf7;border:1px solid #e7c793}
+#world:not(.live) .message:after{background:#fffdf7;border-right:1px solid #e7c793;border-bottom:1px solid #e7c793}
+
+
 #controls{position:absolute;bottom:var(--bottom);left:0;right:0;pointer-events:none}
 #controls button{pointer-events:auto}
 .actions{gap:clamp(12px,2vw,24px);justify-content:center}
 #petActions{display:none}
-[data-phase=pet] #petActions{display:grid;grid-template-columns:1fr auto 1fr;justify-items:center;gap:4px;max-width:480px;margin:auto}
+[data-phase=pet] #petActions{display:flex;justify-content:center;gap:14px;width:100%;margin:auto}
 #disconnect,#leave{display:flex;position:absolute;top:var(--top);left:var(--edge);font-size:14px;min-height:42px;padding:0 15px;gap:5px}
 .navbtn{font-size:15px;min-height:44px;letter-spacing:.02em;padding:0 13px;gap:5px}
-.capture{width:58px;height:58px;border-radius:50%}.capture svg{width:28px;height:28px}
+
 .live #guidance{top:auto;bottom:calc(var(--bottom) + 65px);transform:translateX(-50%);border-radius:22px;background:#fffaf0f5;color:var(--ink);padding:8px 17px;text-shadow:none}
 .live[data-phase=pet] #guidance{bottom:calc(var(--bottom) + 77px)}
 #guide{display:none;position:absolute;pointer-events:none;width:min(62vw,60vh);aspect-ratio:720/468;left:50%;top:47%;transform:translate(-50%,-50%)}
@@ -106,8 +110,8 @@ nav{gap:8px;pointer-events:auto;margin-left:auto}
 #usePaper{background:var(--ivory)}
 #pick{font-size:15px}
 #pick:not([hidden]){margin-top:-9px}
-#world:not(.live) .message{background:#fffdf7;border:1px solid #e7c793}
-#world:not(.live) .message:after{background:#fffdf7;border-right:1px solid #e7c793;border-bottom:1px solid #e7c793}
+
+
 @media(max-width:335px){.navbtn svg{display:none}#auto i{display:none}}
 @media(max-width:365px){
  :root{--edge:max(8px,env(safe-area-inset-left),env(safe-area-inset-right))}
@@ -122,12 +126,12 @@ nav{gap:8px;pointer-events:auto;margin-left:auto}
 
  #guidance{font-size:15px;top:78%}.live #guidance{top:auto;bottom:calc(var(--bottom) + 53px);padding:5px 12px}
  .live[data-phase=pet] #guidance{bottom:calc(var(--bottom) + 60px)}
- .capture{width:46px;height:46px}.pill,.navbtn{font-size:15px;min-height:42px}
+ .pill,.navbtn{font-size:15px;min-height:42px}
 }
 @media(max-height:440px){
 
  #guidance{font-size:14px;top:76%}.live #guidance{top:auto}
- .pill,.navbtn{font-size:14px}.message{padding:6px 14px}
+ .pill,.navbtn{font-size:14px}
 }
 
 /* 帮助与相册 */
@@ -135,7 +139,7 @@ dialog{position:fixed;width:min(90vw,455px);padding:28px clamp(19px,5.2vw,32px) 
 dialog::backdrop{background:#20150d75}
 dialog h2{font:25px var(--serif);letter-spacing:.1em;color:var(--leaf);text-align:center;margin-bottom:21px}
 dialog p{font-size:16px;line-height:1.7}
-dialog p+p,#tipsPane{margin-top:11px}#tipsPane .muted{font-size:14px;color:#785834}
+dialog p+p{margin-top:11px}dialog .muted{margin-top:11px;font-size:14px;color:#785834}
 #close{position:absolute;top:12px;right:12px;background:transparent;border:0;z-index:3}
 .print{display:flex;width:100%;margin-top:15px}
 .alt{background:transparent}
@@ -156,3 +160,5 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
 #cardPane .print{margin-top:9px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #openHint{font-size:15px;margin-bottom:12px}
+
+#world[data-phase=pet] #scene{cursor:pointer}

@@ -3,9 +3,9 @@
 'use strict';
 
 const $=id=>document.getElementById(id), scene=$('scene'), c=scene.getContext('2d',{alpha:false}), world=$('world'), modal=$('modal'), video=$('camera');
-const {abs,PI,sin,cos,min,max,hypot,sqrt,pow}=Math, tau=2*PI, clamp=(x,a=0,b=1)=>min(b,max(a,x)), mix=(a,b,t)=>a+(b-a)*t, ease=x=>(x=clamp(x),x*x*(3-2*x)),smooth=(a,b,t)=>ease((t-a)/(b-a));
+const {abs,PI,sin,cos,min,max,hypot,sqrt}=Math, tau=2*PI, clamp=(x,a=0,b=1)=>min(b,max(a,x)), mix=(a,b,t)=>a+(b-a)*t, ease=x=>(x=clamp(x),x*x*(3-2*x)),smooth=(a,b,t)=>ease((t-a)/(b-a));
 const pic={letter:document.querySelector('img.paper'),flower:document.querySelector('#loading img'),hug:document.querySelector('img.hare')};
-let waitingForPet=false, teaPending=false, sequence=0, retryPortraitAt=0;
+let waitingForPet=false, retryPortraitAt=0;
 const inWeChat=/MicroMessenger/i.test(navigator.userAgent);
 // The inline card is already usable. Restore the full wordmark when available.
 function fullCard(){
@@ -13,9 +13,16 @@ function fullCard(){
  im.onload=()=>{pic.letter=im;document.querySelector('img.paper').src=im.src};
  im.src='assets/letter.svg';
 }
-let W,H,R,mode='paper',phase='wait',time=0,lastTick=0,birth=0,tea=-30,heart=-30,hop=-30,tilt=-30,pop=-30,toast=-30,toastText='',audio=true;
+let W,H,R,mode='paper',phase='wait',time=0,lastTick=0,birth=0,toast=-30,toastText='',audio=true;
 let stream=null, sourcePhoto=null, request=0, seen=-99, quad=null, detectionAt=-100, camReady=false;
-let pX=0,pY=0,lookX=0,lookY=0,lookTime=-9, press=null,clickAt=-9999,centerX=0,centerY=0,unit=1, actorSpot=null,bunnySpot=null, focus=false;
+let centerX=0,centerY=0,unit=1;
+const idleDelay=15;
+let actorSpot=null, touch=null, lastInteraction=0, heart=-30;
+function active(){
+ lastInteraction=time;
+ put($('message'),'');
+}
+
 const buffer=document.createElement('canvas'),scan=buffer.getContext('2d',{willReadFrequently:true});
 let manual=false,candidate=null,sourceRect=null,autoStart=-1,autoHits=0,flight=-1,scanStart=0,photoScanned=false,deviceId='',automatic=true;
 function resize(){
@@ -31,13 +38,14 @@ function resize(){
 }
 addEventListener('resize',resize);resize();
 function put(el,text){if(el.textContent!==text)el.textContent=text}
-function setPhase(s){phase=s;world.dataset.phase=s}
+function setPhase(s){phase=s;world.dataset.phase=s;if(s==='pet')active()}
 function sound(n){Chime.unlock();Chime.play(n)}
 function note(msg,d=2.6){toast=time+d;toastText=msg}
 function reset(){
- waitingForPet=false;teaPending=false;sequence++;
+ actorSpot=touch=null;heart=-30;active();
+ waitingForPet=false;
  flight=-1;autoStart=quad?time:-1;autoHits=0;scanStart=time;
- Chime.clear();press=null;tea=heart=hop=tilt=pop=toast=-30;clickAt=-9999;actorSpot=bunnySpot=null;setPhase('wait');lastTick=performance.now()
+ Chime.clear();toast=-30;setPhase('wait');lastTick=performance.now()
 }
 function oval(x,y,a,b,color,lw=0){
  if(a<=0||b<=0)return;c.beginPath();c.ellipse(x,y,a,b,0,0,tau);
@@ -163,47 +171,50 @@ function spiritScale(o){
   min(max(.41,o.w/266),H/464,W/312,max(.3,(o.y-113)/269));
 }
 function drawHeart(x,y,r,a){c.save();c.translate(x,y);c.scale(r,r);c.globalAlpha=a;c.fillStyle='#fa7c75';c.strokeStyle='#ffefe3';c.lineWidth=.15;c.beginPath();c.moveTo(0,.86);c.bezierCurveTo(-2,-.54,-.56,-1.76,0,-.77);c.bezierCurveTo(.64,-1.76,1.9,-.54,0,.86);c.fill();c.stroke();oval(-.5,-.53,.16,.12,'#ffd2c9');c.restore()}
-function character(o,t,age){
- actorSpot=null;bunnySpot=null;if(age<3.12)return;
+function bubble(x,y){
+ const el=$('message');
+ if(el.style.left!==x+'px')el.style.left=clamp(x,48,W-48)+'px';
+ el.style.top=max(H<480?38:88,y)+'px';put(el,'嗯？')
+}
+function character(o,age){
  const x=o.x,y=o.y,scale=spiritScale(o);
- const w=scale*256;
- let size=scale*70, bx=clamp(x+w*.427,size*.53,W-size*.53),by=y+4*scale;
- let bounce=t-hop;
- const intro=smooth(3.12,3.76,age);by-=sin(intro*PI)*64*scale;
- if(bounce<.89)by-=abs(sin(bounce*2*PI/.89))*61*scale*(1-bounce*.78);
- let bH=size*intro*(.8+.035*sin(t*3.1));
+ const size=scale*70,bx=clamp(x+scale*109,size*.53,W-size*.53);
+ const intro=smooth(0,.64,age),by=y+4*scale-sin(intro*PI)*64*scale;
+ const height=size*intro*.8;
  oval(bx,y+4,size*.37,3*scale,'#7e694121');
- if(age>=3.86){
-  const k=smooth(3.86,4.91,age),
-   jump=sin(smooth(4.2,5.6,age)*PI)*scale*46,land=age>5.6&&age<6?sin((age-5.6)*PI/.4):0,
-   Y=y+scale*10-jump+scale*14*(1-k),s=scale*(.12+.88*k),sy=s*(1-.066*land),sx=s*(1+.05*land);
+ if(age>.74){
+  const k=smooth(.74,1.79,age),jump=sin(smooth(1.08,2.48,age)*PI)*scale*46;
+  const land=age>2.48&&age<2.88?sin((age-2.48)*PI/.4):0;
+  const Y=y+scale*10-jump+scale*14*(1-k),s=scale*(.12+.88*k);
   oval(x,y+scale*12,s*72,s*6,'#7e694123');
-  if(lookTime+2.7<t){pX=.42*sin(t*1.2);pY=.24*cos(t*.73)}
-  lookX=mix(lookX,pX,.11);lookY=mix(lookY,pY,.11);
-  const teaTime=t-tea, tiltTime=t-tilt, q=tiltTime<1.5?sin(PI*tiltTime/1.5):0;
-  const talk=(age>5.68&&age<8.7&&t-heart>1.6&&t-tea>5)||teaTime>2.67&&teaTime<4.45;
-  c.save();c.globalAlpha=k;c.translate(x,Y);c.scale(sx,sy);c.translate(-128,-316);
-  FlowerActor.draw(c,t,{lookX:clamp(lookX,-1,1),lookY:clamp(lookY,-1,1),smile:1-smooth(.6,1,t-heart),tilt:q,tea:teaTime<5?teaTime:-1,greet:abs(sin(smooth(5.42,6.2,age)*PI)),talk:talk?.13+.65*pow(sin(11*t),2):0});
-  c.restore();actorSpot={x,y:Y,w:220*s,h:273*s,s};
-  if(t-heart<1.65)for(let i=0;i<4;i++){
-   let m=(t-heart-.13*i)/1.2;if(m<0||m>1)continue;
+  c.save();c.globalAlpha=k;c.translate(x,Y);c.scale(s*(1+.05*land),s*(1-.066*land));c.translate(-128,-316);
+  const elapsed=time-lastInteraction;
+  const idle=phase==='pet'&&!touch?elapsed-idleDelay:-1;
+  const lean=smooth(0,.42,idle)*(1-smooth(1.65,2.16,idle));
+  const cycle=age%12.3;
+  const closed=time-heart<.63 || (cycle>3.6&&cycle<3.76) ||
+        (cycle>7.92&&cycle<8.07)||(cycle>8.23&&cycle<8.35)||(cycle>11.58&&cycle<11.73);
+  FlowerActor.draw(c,closed,lean);c.restore();
+  actorSpot={x,y:Y,w:220*s,h:273*s};
+  if(idle>.20&&idle<2)bubble(x,Y-307*s);
+  else put($('message'),'');
+  if(idle>=2.16)lastInteraction=time;
+  if(time-heart<1.65)for(let i=0;i<4;i++){
+   const m=(time-heart-.13*i)/1.2;if(m<0||m>1)continue;
    drawHeart(x+scale*(sin(5*m+3.2*i)*15+(i%2?1:-1)*i*10),Y-s*(244+73*m),s*(9+(i?1:4)+4*sin(m*PI)),1-smooth(.6,1,m))
   }
  }
- c.save();c.globalAlpha=intro;
- sprite(pic.hug,bx,by-bH*.48,size*intro,sin(t*2)*.042+.25*sin(smooth(0,.9,bounce)*tau),bH);
- c.restore();bunnySpot={x:bx,y:by-bH*.47,r:.57*size};
- if(age>5.65&&age<8.78&&t-tea>5&&t-pop>1.15&&t-heart>1.6)bubble(x,y-302*scale,'桂花开了，来喝杯茶吧');
- else if(t-tea>2.66&&t-tea<4.79)bubble(x,y-308*scale,'小心烫，慢慢喝');
- else if(t-pop<1.15)bubble(x,y-307*scale,'嗯？');
+ if(intro>0){
+  c.save();c.globalAlpha=intro;
+  sprite(pic.hug,bx,by-height*.48,size*intro,0,height);c.restore()
+ }
 }
-function bubble(x,y,text){let b=$('message');put(b,text);b.style.left=clamp(x,min(133,W/2),W-min(133,W/2))+'px';b.style.top=max(H<480?38:88,y)+'px';focus=true}
 function render(t){
  if(inLobby)return;
  
  if(waitingForPet&&FlowerActor.ready)awaken();
  const live=mode!=='paper',age=phase==='wait'?-100:t-birth;
- c.setTransform(R,0,0,R,0,0);focus=false;
+ c.setTransform(R,0,0,R,0,0);
  if(phase==='wake'&&age>=2.55)setPhase('pet');
  const o=live?tracked(t):paperBoard(smooth(0,.48,age));
  world.classList.toggle('scanning',!!(live&&!o&&sourceRect));
@@ -215,14 +226,13 @@ function render(t){
    if(progress>=1)awaken();
    else if(mode==='camera'&&automatic&&!manual)msg='稍停一下';
   }else{
-   petals(o,age);character(o,t,age+3.12);
+   petals(o,age);character(o,age);
    if(mode==='camera'&&!manual&&t-seen>2&&t-seen<6&&age>=2.55)msg='对准花笺继续跟随';
   }
  }else{
-  press=null;actorSpot=bunnySpot=null;
+  actorSpot=touch=null;active();
   msg=mode==='photo'?'轻点照片里的花心':camReady?(t-scanStart>3.7?'轻点花心手动定位':'让一张花笺的蓝框完整入镜'):'正在开启相机';
  }
- if(!focus)put($('message'),'');
  if(waitingForPet&&o){
    msg='正在接花神';
    if(t>retryPortraitAt){retryPortraitAt=t+7;FlowerActor.backup()}
@@ -230,63 +240,49 @@ function render(t){
  const waiting=phase==='wait',confirm=waiting&&!!o&&(manual||!automatic||mode!=='camera');
  $('pairAgain').hidden=!confirm;
  $('usePaper').hidden=!waiting||confirm||mode!=='camera';
- if(teaPending)msg='正在备茶';
- $('pour').disabled=teaPending||!o||t-tea<5;$('shot').disabled=!o;
+ $('shot').disabled=!o;
  $('repick').hidden=!(mode==='photo'&&!o);put($('guidance'),toast>t?toastText:msg);
 }
 function loop(stamp){
  requestAnimationFrame(loop);if(document.hidden||modal.open){lastTick=stamp;return;}
  if(stamp-lastTick<1000/61)return;
  time+=Math.max(0,(stamp-lastTick)*.001);lastTick=stamp;
- if(press&&!press.long&&stamp-press.start>=505&&press.type==='actor'){press.long=true;tilt=pop=time;sound('tap')}
  render(time);
 }
 function awaken(){
  if(inLobby||phase!=='wait'||(mode!=='paper'&&!quad))return;
  if(!FlowerActor.ready){waitingForPet=true;return}
- waitingForPet=false;FlowerActor.eyes();FlowerActor.prepareTea();
+ waitingForPet=false;
  flight=-1;birth=time;toast=-9;setPhase('wake');sound('awaken')
 }
-async function teaTime(){
- if(time-tea<5||!actorSpot||teaPending)return;
- if(!FlowerActor.teaReady){
-  const id=sequence;teaPending=true;
-  const ok=await FlowerActor.prepareTea();
-  if(id!==sequence)return;
-  teaPending=false;
-  if(!ok){note('茶还没备好，请再点一次');return}
+// Only a short tap on the character sends hearts. Idle time controls the head tilt.
+scene.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button>0)return;
+ Chime.unlock();
+ const x=e.clientX,y=e.clientY;
+ if(phase==='pet'){
+  active();
+  const a=actorSpot;
+  if(a&&abs(x-a.x)<a.w*.56&&y>a.y-a.h-12&&y<a.y+17){
+   touch={id:e.pointerId,x,y,at:performance.now()};
+   if(scene.setPointerCapture)scene.setPointerCapture(e.pointerId)
+  }
+  return
  }
- tea=time;heart=-30;clickAt=-9999;sound('tea')
-}
-function watch(e){
- if(actorSpot){let s=actorSpot;lookTime=time;pX=clamp((e.clientX-s.x)/s.w*2,-1,1);pY=clamp((e.clientY-s.y+s.h*.6)/s.h*2,-1,1)}
-}
-function down(e){
- if(!e.isPrimary||e.button>0)return;Chime.unlock();watch(e);let x=e.clientX,y=e.clientY;
- 
- if(phase==='pet'&&actorSpot){
-  let a=actorSpot,b=bunnySpot;
-  let type=b&&hypot(x-b.x,y-b.y)<max(26,b.r)?'bunny':
-   abs(x-a.x)<a.w*.56&&y>a.y-a.h-12&&y<a.y+17?'actor':'';
-  if(type){press={type,start:performance.now(),x,y,long:false};e.currentTarget.setPointerCapture(e.pointerId)}
- } else if(phase==='wait'&&sourceRect){
-  if(quad&&hypot(x-centerX,y-centerY)<max(38,unit*.28))awaken();
-  else if((!quad||manual)&&(sourcePhoto||time-scanStart>1.5))locateAt(x,y)
+ if(phase!=='wait'||!sourceRect)return;
+ if(quad&&hypot(x-centerX,y-centerY)<max(38,unit*.28))awaken();
+ else if((!quad||manual)&&(sourcePhoto||time-scanStart>1.5))locateAt(x,y)
+});
+scene.addEventListener('pointerup',e=>{
+ if(!touch||touch.id!==e.pointerId)return;
+ const p=touch;touch=null;active();
+ if(phase==='pet'&&performance.now()-p.at<550&&hypot(e.clientX-p.x,e.clientY-p.y)<38){
+  heart=time;sound('heart')
  }
-}
-function up(e){
- if(press&&!press.long&&phase==='pet'&&hypot(e.clientX-press.x,e.clientY-press.y)<40){
-  if(press.type==='actor'&&performance.now()-press.start>=505){tilt=pop=time;sound('tap')}
-  else if(press.type==='bunny'){hop=time;sound('rabbit')}
-  else if(performance.now()-clickAt<355)teaTime();
-  else {clickAt=performance.now();heart=time;sound('heart')}
- }
- press=null
-}
-scene.addEventListener('pointerdown',down);
-scene.addEventListener('pointerup',up);
-scene.addEventListener('pointermove',watch);
-scene.addEventListener('pointercancel',()=>{press=null});
+});
+function release(){if(touch){touch=null;active()}}
+scene.addEventListener('pointercancel',release);
+scene.addEventListener('lostpointercapture',release);
 function stopCamera(keepChoices=false){
  ++request;const old=stream;stream=null;camReady=false;video.srcObject=null;sourcePhoto=null;clearAnchor();
  if(old)old.getTracks().forEach(track=>{track.onended=null;track.stop()});
@@ -381,8 +377,9 @@ $('file').onchange=()=>{let f=$('file').files[0];if(!f)return;
  img.onload=()=>{URL.revokeObjectURL(src);modal.close();stopCamera();change('photo');sourcePhoto=img;detectionAt=-99;reveal()};
  img.onerror=()=>{URL.revokeObjectURL(src);error('请换用 JPG 或 PNG 图片')};img.src=src};
 function dialog(id,title){
+ if(phase==='pet')active();
  modal.className=id==='cardPane'?'cards':'';put($('modalTitle'),title);
- document.querySelectorAll('.pane').forEach(el=>el.hidden=el.id!==id&&!(el.id==='tipsPane'&&(id==='helpPane')));
+ document.querySelectorAll('.pane').forEach(el=>el.hidden=el.id!==id);
  if(!modal.open)modal.showModal()
 }
 function card(){
@@ -403,14 +400,15 @@ $('enlarge').onclick=()=>modal.classList.toggle('big');
 $('close').onclick=()=>modal.close();
 $('help').onclick=()=>dialog('helpPane','如何唤醒花神');
 $('audio').onclick=()=>{
+ if(phase==='pet')active();
  audio=!audio;Chime.enable(audio);if(audio)sound('tap');
  $('audio').querySelector('use').setAttribute('href',audio?'#v-audio':'#v-mute');
  $('audio').title=audio?'关闭声音':'打开声音';$('audio').setAttribute('aria-label',$('audio').title)
 };
 modal.addEventListener('click',e=>{if(e.target===modal){let f=modal.getBoundingClientRect();if(e.clientX<f.left||e.clientX>f.right||e.clientY<f.top||e.clientY>f.bottom)modal.close()}});
-$('reset').onclick=()=>{reset();if(mode==='paper')awaken();else sound('tap')};$('pour').onclick=teaTime;
+$('reset').onclick=()=>{reset();if(mode==='paper')awaken();else sound('tap')};
 $('shot').onclick=()=>{
- if(!actorSpot)return;sound('photo');
+ if(phase!=='pet')return;sound('photo');
  let snap=document.createElement('canvas'),g=snap.getContext('2d');snap.width=scene.width;snap.height=scene.height;
  g.drawImage(scene,0,0);let z=clamp(min(W,H)*.046,16,33),v=new Date();g.scale(R,R);
  g.fillStyle='#fffbf1';g.fillRect(0,H-4*z,W,4*z);
@@ -419,7 +417,7 @@ $('shot').onclick=()=>{
  const data=snap.toDataURL('image/png');$('memory').src=data;$('savePhoto').href=data;dialog('photoPane','合影')
 };
 function pauseCamera(){
- Chime.clear();press=null;
+ Chime.clear();
  if(mode==='camera'&&(!selecting||camReady)){
   paper();selecting=false;showLobby('桂花入笺')
  }

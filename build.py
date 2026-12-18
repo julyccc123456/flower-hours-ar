@@ -43,6 +43,7 @@ replace_block("boot", inline("boot.js"))
 # The scanner starts before the main portrait at the end of the response.
 portrait = data_url("image/png", (root / "assets/img_kid7.png").read_bytes())
 scripts = [inline(f + ".js") for f in ("chime", "tracker", "actor", "app")]
-scripts.append('<script>FlowerActor.mount("' + portrait + '");</script>')
+blink = data_url("image/png", (root / "assets/blink.png").read_bytes())
+scripts.append('<script>FlowerActor.mount("' + portrait + '","' + blink + '");</script>')
 replace_block("bundle", "\n".join(scripts))
 page.write_text(html, encoding="utf-8")
