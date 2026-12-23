@@ -280,6 +280,7 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
  </div>
  <div class="pane" id="helpPane" hidden>
  <p>让花笺的青绿外框完整入镜，停稳一两秒。遇到反光时，轻点花心定位。</p>
+ <p>花神坐稳后会轻轻晃脚。点她一下会冒爱心。等上 15 秒，看看她歪头的样子。</p>
  <button class="print" id="helpCard">查看花笺</button><button class="print alt" id="fromPhoto">从照片识别花笺</button>
 
  <p class="muted" id="cameraReadout" hidden></p>
@@ -1109,10 +1110,10 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
  let portrait=null, blink=null, retrying=false, skin=null,failed=false;
  function mount(url,closed){
   const frame=new Image();
-  frame.onload=()=>{blink=frame};
+  frame.onload=()=>{blink=frame;lastFrame=-1};
   frame.src=closed;
   const img=new Image();
-  img.onload=()=>{portrait=img};
+  img.onload=()=>{portrait=img;skin=null;lastFrame=-1};
   img.onerror=backup;
   img.src=url;
  }
@@ -1130,55 +1131,207 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
   img.onerror=done;
   img.src='assets/img_kid7.png'
  }
- // Only the head and the supporting hand lean. The cup stays anchored.
- // Keep the open and closed poses cached, with no pointer-dependent gaze.
- function makeSkin(){
-  const temp=document.createElement('canvas');
-  temp.width=256;temp.height=328;
-  const g=temp.getContext('2d',{willReadFrequently:true});
-  g.drawImage(portrait,0,0);
-  const open=g.getImageData(0,0,256,328);
-  if(blink)g.drawImage(blink,84,136,104,40);
-  const shut=g.getImageData(0,0,256,328);
-  const out=g.createImageData(256,328);
-  const smooth=k=>{k=Math.min(1,Math.max(0,k));return k*k*(3-2*k)};
-  const weight=new Float32Array(256*220);
-  for(let y=0;y<220;y++)for(let x=0;x<256;x++){
-   const cheek=smooth((x-145)/18)*smooth((204-x)/23)*smooth((205-y)/23);
-   weight[y*256+x]=Math.max(1-smooth((y-165)/55),cheek);
+  // Windows 4.5 GuiRig, August. Keep the phone's 15 s lean and fixed gaze.
+  const {max,min,sin}=Math;
+  const clamp = x => max(0, min(1, x));
+  const smooth = (a,b,v) => {const k=clamp((v-a)/(b-a));return k*k*(3-2*k)};
+  const band = (x,l,r,pad) => smooth(l-pad,l,x)*(1-smooth(r,r+pad,x));
+  const interval = (t,a,b,c,d) => smooth(a,b,t)*(1-smooth(c,d,t));
+  const curve = (v,p) => Math.exp(-Math.pow(v/p,2));
+  function surface(w,h,read=false){
+    const el=document.createElement('canvas');
+    el.width=w;el.height=h;
+    return el.getContext('2d',read?{willReadFrequently:true}:undefined);
   }
-  let last=-1,wasClosed=false;
-  return (amount,closed)=>{
-   if(last===amount&&closed===wasClosed)return temp;
-   last=amount;wasClosed=closed;
-   const buf=closed?shut.data:open.data, dst=out.data;
-   dst.set(buf);
-   const angle=amount*.109, a=Math.cos(angle)-1,b=Math.sin(angle);
-   for(let y=0;y<220;y++)for(let x=0;x<256;x++){
-    const i=256*y+x,r=weight[i],offset=i*4;
-    const u=x+r*((x-136)*a+(y-177)*b), v=y+r*((y-177)*a-(x-136)*b);
-    if(u<0||v<0||u>=255){dst[offset+3]=0;continue}
-    const ix=u|0,iy=v|0,dx=u-ix,dy=v-iy,p=(iy*256+ix)*4,q=p+1024;
-    const m0=(1-dx)*(1-dy)*buf[p+3],m1=dx*(1-dy)*buf[p+7],
-          m2=(1-dx)*dy*buf[q+3],m3=dx*dy*buf[q+7],alpha=m0+m1+m2+m3;
-    dst[offset+3]=alpha;
-    if(alpha>.5)for(let k=0;k<3;k++)dst[offset+k]=(buf[p+k]*m0+buf[p+4+k]*m1+buf[q+k]*m2+buf[q+4+k]*m3)/alpha;
-   }
-   g.putImageData(out,0,0);
-   return temp;
-  };
- }
- function draw(ctx,closed,lean){
-  if(!portrait)return;
-  if(lean>0&&!failed){
-   try{
-    if(!skin)skin=makeSkin();
-    ctx.drawImage(skin(lean,closed),0,0);return
-   }catch(_){failed=true}
+  const pair=(x,y)=>[x,y];
+  const jointCount=17;
+  function seatedSkin(x,y){
+    const out=[];
+    let cheek=band(x,162,181,17)*band(y,163,184,27);
+    let head=max(1-smooth(165,221,y),cheek);
+    let face=band(x,100,174,28)*band(y,133,171,24);
+    let hat=band(x,70,215,22)*(1-smooth(79,118,y));
+    let veilL=(1-smooth(35,68,x))*smooth(100,180,y)*(1-smooth(227,263,y));
+    let veilR=smooth(178,212,x)*smooth(106,211,y)*(1-smooth(229,265,y));
+    let hairL=band(x,31,48,13)*smooth(163,243,y)*(1-smooth(248,273,y));
+    let hairR=band(x,180,199,14)*band(y,158,199,21);
+    let ribbon=band(x,57,78,12)*smooth(142,197,y)*(1-smooth(198,216,y));
+    let fringe=band(x,85,96,10)*band(y,189,215,15);
+    let dress=band(x,166,209,12)*smooth(213,264,y)*(1-smooth(280,296,y));
+    let far=dress*smooth(169,191,x),near=dress*(1-smooth(165,183,x));
+    let body=1-smooth(194,237,y),shoulder=band(y,194,210,23)*band(x,114,176,30);
+    let support=band(x,160,191,23)*band(y,183,213,15);
+    let stagger=band(x,111,165,27)*band(y,128,154,28);
+    let eye=band(x,105,169,10)*band(y,149,166,10);
+    // Keep rim, tree painting, hand resting on rim and cup foot planted.
+    let free=1-band(x,56,156,8)*smooth(208,232,y);
+    body*=free; shoulder*=free; support*=free; fringe*=free;
+    out[0]=pair(3.1*head+2.7*face-1.1*hat,.35*face);
+    out[1]=pair(0,2.5*head+2.2*face-1.3*hat);
+    out[2]=pair((177-y)*head,(x-136)*head);
+    out[3]=pair(.36*body+.4*shoulder,-2.35*body-.45*shoulder);
+    out[4]=pair(2.45*body+.45*shoulder,-.36*body);
+    out[5]=pair((3.6*hairL-.72*hairR)*free,-1.1*hairL*free);
+    out[6]=pair(4.5*veilL*free,1.6*veilL*free);
+    out[7]=pair(4.6*veilR,-2.2*veilR);
+    out[8]=pair(4.15*ribbon,.72*ribbon);
+    out[9]=pair(1.8*fringe,.56*fringe);
+    out[10]=pair(3.6*far*free,-5.3*far*free);
+    out[11]=pair(3.1*near*free,-3.3*near*free);
+    out[12]=pair(.88*support,-1.4*support);
+    out[13]=pair(0,-.9*stagger);
+    out[14]=pair(0,(157-y)*eye*.21);
+    out[15]=pair((86-y)*hat*.027,(x-136)*hat*.027);
+    out[16]=pair(0,3.25*head+2.5*shoulder);
+    return out;
   }
-  ctx.drawImage(portrait,0,0,256,328);
-  if(closed&&blink)ctx.drawImage(blink,84,136,104,40)
- }
+  const TILE=4;
+  class Skin {
+    constructor(src) {
+      const w=this.w=src.naturalWidth,h=this.h=src.naturalHeight;
+      this.src=src;
+      this.gridW=(w/TILE+1)|0;
+      this.gridH=(h/TILE+1)|0;
+      this.uv=new Float32Array(this.gridW*this.gridH*2);
+      this.skin=new Float32Array(this.uv.length*jointCount);
+      for(let iy=0,i=0;iy<this.gridH;iy++)for(let ix=0;ix<this.gridW;ix++){
+        const x=ix*TILE,y=iy*TILE;
+        const entry=seatedSkin(x,y);
+        for(let k=0;k<jointCount;k++){
+          this.skin[i++]=entry[k][0]; this.skin[i++]=entry[k][1];
+        }
+      }
+      const tmp=surface(w,h,true);
+      tmp.drawImage(src,0,0);
+      this.tex=tmp.getImageData(0,0,w,h).data;
+      this.out=surface(w,h);
+      this.dst=this.out.createImageData(w,h);
+
+      this.open=this.tex;
+      this.shut=null;
+      this.pixels=new Uint32Array(this.dst.data.buffer);
+    }
+    expression(closed){
+      if(closed&&blink&&!this.shut){
+        const tmp=surface(this.w,this.h,true);
+        tmp.drawImage(this.src,0,0);
+        tmp.drawImage(blink,84,136,104,40);
+        this.shut=tmp.getImageData(0,0,this.w,this.h).data;
+      }
+      const tex=closed&&this.shut?this.shut:this.open;
+      if(this.tex!==tex||!this.ink){
+        this.tex=tex;
+        this.ink=new Uint32Array(tex.buffer);
+      }
+    }
+    // Deform a shared lattice and interpolate the texture coordinates. A
+    // single canvas write keeps the cloth translucent and every seam closed.
+    update(joint){
+      const uv=this.uv,sk=this.skin;
+      for(let n=0,i=0;n<uv.length;n+=2){
+        let u=0,v=0;
+        for(let k=0;k<jointCount;k++){
+          const j=joint[k];
+          u+=j*sk[i++]; v+=j*sk[i++];
+        }
+        uv[n]=-u; uv[n+1]=-v;
+      }
+    }
+    render(){
+      const grid=this.gridW*2,uv=this.uv,w=this.w,h=this.h,t=this.tex,out=this.dst.data;
+      for(let y=0,idx=0;y<h;y++){
+        const gi=(y>>2)*grid,ry=(y&3)*.25,ly=1-ry;
+        let u=uv[gi]*ly+uv[gi+grid]*ry,v=uv[gi+1]*ly+uv[gi+grid+1]*ry;
+        for(let b=0;b<w;b+=4) {
+          const j=gi+(b>>1)+2;
+          const endU=uv[j]*ly+uv[j+grid]*ry,endV=uv[j+1]*ly+uv[j+grid+1]*ry;
+          if(u===0&&v===0&&endU===0&&endV===0){
+            const p=idx>>2,dst=this.pixels,src=this.ink;
+            dst[p]=src[p];dst[p+1]=src[p+1];dst[p+2]=src[p+2];dst[p+3]=src[p+3];
+            idx+=16;continue;
+          }
+          const du=(endU-u)*.25,dv=(endV-v)*.25;
+          for(let mx=0;mx<4;mx++,idx+=4,u+=du,v+=dv) {
+            const xx=b+mx+u,yy=y+v,ix=xx|0,iy=yy|0;
+            if(xx<0||yy<0||ix>=w-1||iy>=h-1){out[idx+3]=0;continue}
+            const p=((iy*w+ix)<<2),r=p+(w<<2);
+            const q0=t[p+3],q1=t[p+7],q2=t[r+3],q3=t[r+7];
+            if(!(q0|q1|q2|q3)){out[idx+3]=0;continue}
+            const dx=xx-ix,dy=yy-iy,s0=(1-dx)*(1-dy)*q0,s1=dx*(1-dy)*q1,s2=(1-dx)*dy*q2,s3=dx*dy*q3;
+            const a=s0+s1+s2+s3;
+            out[idx+3]=a;
+            if(a<.5)continue;
+            const inv=1/a;
+            out[idx]=(t[p]*s0+t[p+4]*s1+t[r]*s2+t[r+4]*s3)*inv;
+            out[idx+1]=(t[p+1]*s0+t[p+5]*s1+t[r+1]*s2+t[r+5]*s3)*inv;
+            out[idx+2]=(t[p+2]*s0+t[p+6]*s1+t[r+2]*s2+t[r+6]*s3)*inv;
+          }
+          u=endU;v=endV;
+        }
+      }
+      this.out.putImageData(this.dst,0,0);
+      return this.out.canvas;
+    }
+  }
+
+  const controls=new Float32Array(jointCount);
+  function pose(t,tapAge,peek){
+    const p=t*1.91,breath=sin(p)+.135*sin(2*p-.24);
+    const sway=sin(t*1.16)+.24*sin(t*2.3-.84);
+    const cycle=(t+.22)%11.8;
+    const shut=max(max(curve(cycle-2.2,.096),curve(cycle-6.46,.087)),
+                         max(curve(cycle-6.78,.071),curve(cycle-10.58,.119)));
+    const touch=interval(tapAge,-.04,.13,.84,1.35);
+    const tap=tapAge<0?0:curve(tapAge-.145,.102)-.52*curve(tapAge-.35,.14);
+    const closed=max(shut,touch);
+    const tilt=.026*sin(t*.92-.76)+.013*sin(p+.6)-.034*touch+.109*peek;
+    const kick=smooth(.1,.9,sin(t*.82+.8));
+    const winds=sin(t*2.34-.82)+.3*sin(t*4.6+.93);
+    controls[0]=0;
+    controls[1]=(.57*touch-.30*peek);
+    controls[2]=tilt;controls[3]=(breath+.25*peek);
+    controls[4]=(sway);
+    controls[5]=(.8*sin(t*2.15-1.36)+.37*sin(t*3.24+1.2));
+    controls[6]=(.78*sin(t*2.1-.3)+.28*sin(t*4+.6));
+    controls[7]=(.83*sin(t*2.25-1.12)+.28*sin(t*3.8-1.4));
+    controls[8]=(.77*winds+.23*sin(6.5*t)*touch+.22*peek);
+    controls[9]=(sin(2.13*t-1.5));
+    controls[10]=(.34*sin(1.93*t-.18)+(.86*kick+.32*touch)*sin(4.83*t-.18));
+    controls[11]=(.34*sin(1.93*t+.88)+(.86*kick+.32*touch)*sin(4.83*t+.88));
+    controls[12]=(.46*sin(2.1*t-.3)+.66*touch);
+    controls[13]=(.43*sin(t*2.45)+.33*peek);
+    controls[14]=(closed>.49?0:1.70*closed);
+    controls[15]=(.45*sin(p-1.42)+.20*touch);
+    controls[16]=(tap);
+    return closed>.49;
+  }
+  // Only the local mesh runs at 30 fps. Tracking and hit testing still
+  // update every display frame, including during a blink or a tap.
+  let lastFrame=-1,lastClosed=false;
+  function draw(ctx,t,tapAge,lean){
+    if(!portrait)return;
+    const frame=Math.floor(t*30);
+    const closed=pose(t,tapAge,lean);
+    if(!failed){
+      try{
+        if(!skin)skin=new Skin(portrait);
+        if(frame!==lastFrame||closed!==lastClosed){
+          skin.expression(closed);
+          skin.update(controls);
+          skin.render();
+          lastFrame=frame;lastClosed=closed;
+        }
+        ctx.drawImage(skin.out.canvas,0,0,256,328);
+        return;
+      }catch(err){
+        // If pixel reads are disabled, the original frames remain usable.
+        failed=true;
+        console.warn('桂花神动效暂不可用',err);
+      }
+    }
+    ctx.drawImage(portrait,0,0,256,328);
+    if(closed&&blink)ctx.drawImage(blink,84,136,104,40);
+  }
  setTimeout(backup,6500);
  window.FlowerActor=Object.freeze({mount,backup,draw,get ready(){return !!portrait}});
 })();
@@ -1381,10 +1534,8 @@ function character(o,age){
   const elapsed=time-lastInteraction;
   const idle=phase==='pet'&&!touch?elapsed-idleDelay:-1;
   const lean=smooth(0,.42,idle)*(1-smooth(1.65,2.16,idle));
-  const cycle=age%12.3;
-  const closed=time-heart<.63 || (cycle>3.6&&cycle<3.76) ||
-        (cycle>7.92&&cycle<8.07)||(cycle>8.23&&cycle<8.35)||(cycle>11.58&&cycle<11.73);
-  FlowerActor.draw(c,closed,lean);c.restore();
+  const tapAge=time-heart;
+  FlowerActor.draw(c,age,tapAge<1.65?tapAge:-1,lean);c.restore();
   actorSpot={x,y:Y,w:220*s,h:273*s};
   if(idle>.20&&idle<2)bubble(x,Y-307*s);
   else put($('message'),'');
