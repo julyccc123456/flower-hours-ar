@@ -110,11 +110,12 @@ nav{gap:8px;pointer-events:auto;margin-left:auto}
 #auto i:before{content:'';width:9px;height:9px;position:absolute;top:2px;left:3px;border-radius:50%;background:#8a6747;transition:transform .17s}
 #auto[aria-pressed=true] i{background:var(--gold);border-color:#c18c43}
 #auto[aria-pressed=true] i:before{transform:translateX(9px);background:var(--ink)}
+#fitLens{height:38px;color:var(--leaf);padding:0 16px}
 #zoomBar{gap:0;padding:2px;font-variant-numeric:tabular-nums}
 #zoomBar button{border-radius:24px;min-width:46px;height:36px;padding:0 9px;letter-spacing:0}
 #zoomBar button[aria-pressed=true]{background:var(--leaf);color:var(--ivory)}
 @media(max-width:490px){
- #zoomBar{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%)}
+ #zoomBar,#fitLens{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%)}
 }
 #lensLabel{gap:2px}#lensLabel svg{width:15px;height:15px}
 #lens{position:absolute;opacity:0;inset:0;width:100%;height:100%;font-size:16px;cursor:pointer}
@@ -198,6 +199,7 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
  <header>
   <div class="liveTools">
    <button type="button" id="auto" aria-pressed="true"><i aria-hidden="true"></i>自动召唤</button>
+   <button type="button" id="fitLens" hidden>拉远取景</button>
    <div id="zoomBar" role="group" aria-label="相机视野" hidden>
     <button type="button" id="zoomWide" aria-pressed="false">超广角</button>
     <button type="button" id="zoomMain" aria-pressed="false">主摄</button>
@@ -1308,6 +1310,7 @@ function drawSource(s,w,h){
  }
 }
 function tracked(t){
+ if(comparing)return null;
  if(mode==='photo'&&sourcePhoto){drawSource(sourcePhoto,sourcePhoto.naturalWidth,sourcePhoto.naturalHeight);if(quad)seen=t}
  else if(camReady&&video.videoWidth&&video.videoHeight&&video.readyState>=2)drawSource(video,video.videoWidth,video.videoHeight);
  else {c.fillStyle='#e4ebe0';c.fillRect(0,0,W,H)}
@@ -1472,6 +1475,7 @@ scene.addEventListener('pointercancel',release);
 scene.addEventListener('lostpointercapture',release);
 function stopCamera(keepChoices=false){
  ++request;camReady=false;sourcePhoto=null;clearAnchor();detachStream();cameraGranted=false;
+ comparing=false;usingFit=false;fitButton.hidden=true;
  displayZoom(null);$('lensLabel').hidden=true;$('lens').options.length=0;
  if(!keepChoices){mainId=deviceId=''}
 }
@@ -1590,18 +1594,133 @@ async function changeZoom(wide){
 wideBtn.onclick=()=>changeZoom(true);
 mainBtn.onclick=()=>changeZoom(false);
 
-async function camera(requested=''){
+// Match the central 80 pixels to a smaller region of a second 96px image.
+// Estimate relative coverage only. Reject low-detail or ambiguous matches.
+function widerFrame(first,next){
+ if(first?.length!==9216||next?.length!==9216)return 1;
+ function integral(src){
+  const a=new Int32Array(97*97);
+  for(let y=0;y<96;y++){
+   let sum=0;
+   for(let x=0;x<96;x++){
+    const k=y*97+x+1;
+    a[k+97]=a[k]+(sum+=src[y*96+x])
+   }
+  }
+  return a
+ }
+ const a=integral(first),b=integral(next),ref=new Float32Array(256);
+ let mean=0,norm=0;
+ for(let i=0;i<256;i++){
+  const k=(8+(i>>4)*5)*97+8+(i%16)*5;
+  mean+=ref[i]=(a[k]+a[k+490]-a[k+5]-a[k+485])/25
+ }
+ for(let i=0;i<256;i++){ref[i]-=mean/256;norm+=ref[i]*ref[i]}
+ if(norm<256*64)return 1;
+ const edge=new Int32Array(17),peaks=new Float32Array(97);
+ let best=0,size=80,X=0,Y=0;
+ function search(s,cx,cy,r,step){
+  for(let i=0;i<=16;i++)edge[i]=Math.round(i*s/16);
+  const factors=[];
+  for(let i=0;i<16;i++)factors[i]=1/(edge[i+1]-edge[i]);
+  for(let y=cy-r;y<=cy+r;y+=step)for(let x=cx-r;x<=cx+r;x+=step){
+   if(x<0||y<0||x+s>96||y+s>96)continue;
+   let sum=0,sq=0,cross=0,n=0;
+   for(let i=0;i<16;i++){
+    const u=(y+edge[i])*97+x,v=(y+edge[i+1])*97+x;
+    for(let j=0;j<16;j++){
+     const l=edge[j],h=edge[j+1];
+     const p=(b[u+l]-b[v+l]+b[v+h]-b[u+h])*factors[i]*factors[j];
+     sum+=p;sq+=p*p;cross+=p*ref[n++]
+    }
+   }
+   const variance=sq-sum*sum/256;
+   if(variance<256*36)continue;
+   const score=cross/Math.sqrt(norm*variance);
+   peaks[s]=Math.max(peaks[s],score);
+   if(score>best){best=score;size=s;X=x;Y=y}
+  }
+ }
+ for(let s=16;s<=92;s+=4)search(s,48-s/2,48-s/2,10,2);
+ const center=size,x=X,y=Y;
+ for(let s=Math.max(16,center-3);s<=center+3;s++){
+  const k=Math.round((center-s)/2);
+  search(s,x+k,y+k,2,1)
+ }
+ if(best<.82||size>70)return 1;
+ for(let i=16;i<=92;i++)if(Math.abs(i-size)>size*.18&&peaks[i]>best-.055)return 1;
+ return 80/size
+}
+
+// Only compare cameras after a tap. Keep the samples in RAM for this attempt.
+const fitButton=$('fitLens'), fitKey='flower.ar.rear.v1';
+let rearList=[],comparing=false,usingFit=false;
+function rememberFit(source){
+ try{if(source)localStorage.setItem(fitKey,JSON.stringify(source));else localStorage.removeItem(fitKey)}catch(_){}
+}
+function savedFit(list,current){
+ try{
+  const s=JSON.parse(localStorage.getItem(fitKey));
+  if(!s?.id||!['lens','plain','photo'].includes(s.profile))return null;
+  const entry=list.find(d=>d.deviceId===s.id);
+  if(entry&&['后置','超广角'].includes(lensKind(entry.label)))return s;
+  if(s.id===current.id&&current.kind==='后置')return s
+ }catch(_){}
+ return null
+}
+function sampleScene(){
+ const w=video.videoWidth,h=video.videoHeight,side=min(w,h);
+ if(!side||video.readyState<2)return null;
+ try{
+  const thumb=document.createElement('canvas');thumb.width=thumb.height=96;
+  const ctx=thumb.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(video,(w-side)/2,(h-side)/2,side,side,0,0,96,96);
+  const src=ctx.getImageData(0,0,96,96).data;
+  if(src.length!==36864)return null;
+  const gray=new Uint8Array(9216);
+  for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(src[j]+src[j+1]*2+src[j+2])>>2;
+  return gray
+ }catch(_){return null}
+}
+function alternativeViews(list,original){
+ // A camera number alone says nothing about direction or focal length.
+ const views=list.filter(d=>d.deviceId!==original&&['后置','超广角'].includes(lensKind(d.label)))
+   .map(d=>({id:d.deviceId,profile:'lens'}));
+ // The camera chosen by the browser can change with the requested format.
+ // Only a larger *measured field* counts. Extra pixels alone do not.
+ views.push({id:'',profile:'plain'},{id:original,profile:'photo'});
+ return views.slice(0,3)
+}
+fitButton.onclick=()=>{
+ if(!camReady||mode!=='camera'||phase!=='wait'||comparing)return;
+ if(usingFit){rememberFit(null);return camera()}
+ const image=sampleScene();
+ if(!image){note('请对准花笺，稍后再试');return}
+ return camera('',{image,views:alternativeViews(rearList,deviceId)})
+};
+
+async function camera(requested='',check=null){
  const previous=deviceId,oldPair=zoomPair;
- stopCamera(!!requested);change('camera');const key=request;
+ stopCamera(!!requested||!!check);change('camera');const key=request;
  $('lens').disabled=true;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){error(inWeChat?'请点右上角「···」，在浏览器中打开':'请用系统浏览器打开 HTTPS 网页');return}
  const timeout=setTimeout(()=>{if(key===request&&!camReady)error(inWeChat?'请点右上角「···」，在浏览器中打开':'相机启动超时，请重试')},15000);
  const denied=e=>e.name==='NotAllowedError'||e.name==='SecurityError';
- let openedId='';
+ let openedId='',openedProfile='';
  const devices=navigator.mediaDevices;
  let support;
  try{support=devices.getSupportedConstraints?.()}catch(_){}
- const capture=async id=>{
+ const capture=async (id,profile)=>{
+  if(profile){
+   const video={facingMode:{exact:'environment'}};
+   if(id&&profile!=='plain')video.deviceId={exact:id};
+   if(profile==='photo'){
+    video.width={ideal:1920};video.height={ideal:1440};
+    if(support?.resizeMode)video.resizeMode={exact:'none'}
+   }
+   return devices.getUserMedia({audio:false,video})
+  }
   // Let the camera choose its native video format. A requested pixel size
   // can select a cropped stream. Ask for zoom access on the first request.
   const video=id?{deviceId:{exact:id}}:{facingMode:{exact:'environment'}};
@@ -1616,10 +1735,10 @@ async function camera(requested=''){
    return devices.getUserMedia({audio:false,video:plain})
   }
  };
- const open=async id=>{
-  const s=await capture(id);
+ const open=async (id,profile)=>{
+  const s=await capture(id,profile);
   if(key!==request){stopStream(s);return null}
-  openedId=id;
+  openedId=id;openedProfile=profile||'';
   const track=s.getVideoTracks()[0];stream=s;cameraGranted=true;
   if(document.hidden){pauseCamera();return null}
   video.muted=true;video.playsInline=true;video.srcObject=s;
@@ -1629,10 +1748,10 @@ async function camera(requested=''){
  };
  // Release the previous track before switching: many mobile browsers allow only one.
  // Recover in the same request so a paired desktop never loses its session.
- const replace=async(id,backup)=>{
+ const replace=async(id,backup,profile)=>{
   detachStream();
   try{
-   const track=await open(id);
+   const track=await open(id,profile);
    if(!track)return null;
    const cfg=settings(track);
    if(!requested&&cfg.facingMode==='user')throw Error('lens unavailable');
@@ -1656,15 +1775,59 @@ async function camera(requested=''){
   }
  };
  try{
-  let track=requested?await replace(requested,previous):await open('');
+  let track,usedFit=false,outcome='';
+  if(check){
+   comparing=true;note('请握稳手机，正在比较取景',18);
+   const start=performance.now();
+   let selected=null;
+   for(const view of check.views){
+    if(key!==request)return;
+    if(performance.now()-start>6200)break;
+    detachStream();
+    try{
+     track=await open(view.id,view.profile);
+     if(!track||key!==request)return;
+     const cfg=settings(track),kind=lensKind(track.label);
+     if(cfg.facingMode==='user'||['前置','其他','长焦'].includes(kind))continue;
+     if(view.id&&cfg.deviceId&&cfg.deviceId!==view.id)continue;
+     if(view.profile==='lens'&&cfg.deviceId&&cfg.deviceId===previous)continue;
+     // Wait for exposure to settle. The recognition loop remains paused.
+     await new Promise(r=>setTimeout(r,280));
+     if(key!==request)return;
+     if(widerFrame(check.image,sampleScene())>1.12){
+      selected={id:cfg.deviceId||view.id,profile:view.profile};break
+     }
+    }catch(e){if(key!==request||denied(e))throw e}
+   }
+   if(key!==request)return;
+   if(selected){
+    usedFit=true;if(selected.id)rememberFit(selected);
+    outcome='已切到更宽的画面'
+   }else{
+    detachStream();
+    try{track=await open(previous)}
+    catch(e){if(key!==request||!previous||denied(e))throw e;detachStream();track=await open('')}
+    outcome=/MicroMessenger/i.test(navigator.userAgent)?
+      '未找到更宽视野，请在系统浏览器中打开':'没找到更宽的画面，已恢复原取景'
+   }
+  }else track=requested?await replace(requested,previous):await open('');
+
   if(!track||key!==request)return;
   const list=await availableLenses();
   if(key!==request)return;
   let info=rearOptions(track,list,openedId);
-  if(!requested){
+  if(!requested&&!check){
+   const preset=savedFit(list,info);
+   if(preset){
+    track=await replace(preset.id,info.id,preset.profile);
+    if(!track||key!==request)return;
+    info=rearOptions(track,list,openedId);
+    usedFit=info.id===preset.id&&openedProfile===preset.profile&&info.kind!=='前置';
+    if(!usedFit)rememberFit(null)
+   }
    // Only switch away from the browser's default when there is evidence
    // for a normal rear lens. Camera numbers do not identify focal lengths.
-   if(info.needsMain&&info.primary&&info.primary.deviceId!==info.id){
+   if(!usedFit&&info.needsMain&&info.primary&&info.primary.deviceId!==info.id){
     track=await replace(info.primary.deviceId,info.id);
     if(!track||key!==request)return;
     info=rearOptions(track,list,openedId)
@@ -1677,7 +1840,7 @@ async function camera(requested=''){
   const ratio=settings(track).zoom;
   const canReset=range?range.min<=1&&range.max>=1:
      Number.isFinite(ratio)&&ratio>0&&ratio<=50&&typeof track.applyConstraints==='function';
-  if(canReset&&info.kind!=='前置'){
+  if(!usedFit&&canReset&&info.kind!=='前置'){
    const verified=await applyZoom(track,1);
    if(key!==request)return;
    if(verified&&range?.min<.99&&info.kind!=='超广角'&&
@@ -1685,13 +1848,18 @@ async function camera(requested=''){
     pair={track,min:range.min,label:Number(range.min.toFixed(2))+'×',mainLabel:'1×',wide:false}
    }
   }
-  if(!pair&&info.ultra&&mainId&&info.ultra.deviceId!==mainId&&
+  if(!usedFit&&!pair&&info.ultra&&mainId&&info.ultra.deviceId!==mainId&&
      (deviceId===mainId||deviceId===info.ultra.deviceId)){
    const ratio=/0[.,]([56])\s*[×x倍]/i.exec(info.ultra.label);
    pair={wideId:info.ultra.deviceId,mainId,wide:deviceId===info.ultra.deviceId,
     label:ratio?'0.'+ratio[1]+'×':'超广角',mainLabel:'主摄'}
   }
+  comparing=false;usingFit=usedFit;rearList=list;
+  if(requested&&deviceId===requested)rememberFit(null);
   showLenses(list,deviceId);displayZoom(pair);
+  fitButton.hidden=!!pair||info.kind==='前置';
+  put(fitButton,usedFit?'恢复原取景':'拉远取景');
+  if(outcome)note(outcome,3.4)
   scanStart=time;camReady=true
  }catch(e){
   if(key!==request)return;
