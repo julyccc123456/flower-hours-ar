@@ -99,7 +99,7 @@ nav{gap:8px;pointer-events:auto;margin-left:auto}
 
 .live #guidance{top:auto;bottom:calc(var(--bottom) + 65px);transform:translateX(-50%);border-radius:22px;background:#fffaf0f5;color:var(--ink);padding:8px 17px;text-shadow:none}
 .live[data-phase=pet] #guidance{bottom:calc(var(--bottom) + 77px)}
-#guide{display:none;position:absolute;pointer-events:none;width:min(62vw,60vh);aspect-ratio:1;left:50%;top:47%;transform:translate(-50%,-50%)}
+#guide{display:none;position:absolute;pointer-events:none;width:min(76vw,66vh);aspect-ratio:1;left:50%;top:47%;transform:translate(-50%,-50%)}
 #guide b{position:absolute;width:13%;aspect-ratio:1;border-top:2px solid #ffeabc;border-left:2px solid #ffeabc;border-top-left-radius:7px;filter:drop-shadow(0 1px 2px #3f2316)}
 #guide b:nth-child(2){right:0;transform:rotate(90deg)}#guide b:nth-child(3){right:0;bottom:0;transform:rotate(180deg)}#guide b:nth-child(4){bottom:0;transform:rotate(270deg)}
 .scanning #guide{display:block}
@@ -110,6 +110,12 @@ nav{gap:8px;pointer-events:auto;margin-left:auto}
 #auto i:before{content:'';width:9px;height:9px;position:absolute;top:2px;left:3px;border-radius:50%;background:#8a6747;transition:transform .17s}
 #auto[aria-pressed=true] i{background:var(--gold);border-color:#c18c43}
 #auto[aria-pressed=true] i:before{transform:translateX(9px);background:var(--ink)}
+#zoomBar{gap:0;padding:2px;font-variant-numeric:tabular-nums}
+#zoomBar button{border-radius:24px;min-width:46px;height:36px;padding:0 9px;letter-spacing:0}
+#zoomBar button[aria-pressed=true]{background:var(--leaf);color:var(--ivory)}
+@media(max-width:490px){
+ #zoomBar{position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%)}
+}
 #lensLabel{gap:2px}#lensLabel svg{width:15px;height:15px}
 #lens{position:absolute;opacity:0;inset:0;width:100%;height:100%;font-size:16px;cursor:pointer}
 #repick{position:absolute;left:50%;top:max(14%,calc(var(--top) + 65px));transform:translate(-50%,-50%);min-height:42px}
@@ -192,6 +198,10 @@ dialog.big[open]{display:flex}.big section,.big h2{display:none}.big #enlarge im
  <header>
   <div class="liveTools">
    <button type="button" id="auto" aria-pressed="true"><i aria-hidden="true"></i>自动召唤</button>
+   <div id="zoomBar" role="group" aria-label="相机视野" hidden>
+    <button type="button" id="zoomWide" aria-pressed="false">超广角</button>
+    <button type="button" id="zoomMain" aria-pressed="false">主摄</button>
+   </div>
    <label id="lensLabel" hidden>换镜头<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><select id="lens" aria-label="选择相机镜头"></select></label>
   </div>
   <nav><button id="audio" class="round" title="关闭声音" aria-label="关闭声音"><svg><use href="#v-audio"/></svg></button><button id="help" class="round" title="玩法说明" aria-label="玩法说明"><svg><use href="#v-help"/></svg></button></nav>
@@ -1341,8 +1351,10 @@ function petals(o,age){
  c.restore()
 }
 function spiritScale(o){
- return mode==='paper'?min(W/366,H/710,1.6):
-  min(max(.41,o.w/266),H/464,W/312,max(.3,(o.y-113)/269));
+ if(mode==='paper')return min(W/366,H/710,1.6);
+ // Scale the actor and its hit area together. Keep distant spirits tappable.
+ const fitted=min(max(.41,o.w/266),H/464,W/312,max(.3,(o.y-113)/269));
+ return min(fitted,max(.35,fitted*.70));
 }
 function drawHeart(x,y,r,a){c.save();c.translate(x,y);c.scale(r,r);c.globalAlpha=a;c.fillStyle='#fa7c75';c.strokeStyle='#ffefe3';c.lineWidth=.15;c.beginPath();c.moveTo(0,.86);c.bezierCurveTo(-2,-.54,-.56,-1.76,0,-.77);c.bezierCurveTo(.64,-1.76,1.9,-.54,0,.86);c.fill();c.stroke();oval(-.5,-.53,.16,.12,'#ffd2c9');c.restore()}
 function bubble(x,y){
@@ -1458,9 +1470,9 @@ function release(){if(touch){touch=null;active()}}
 scene.addEventListener('pointercancel',release);
 scene.addEventListener('lostpointercapture',release);
 function stopCamera(keepChoices=false){
- ++request;const old=stream;stream=null;camReady=false;video.srcObject=null;sourcePhoto=null;clearAnchor();
- if(old)old.getTracks().forEach(track=>{track.onended=null;track.stop()});
- if(!keepChoices){$('lensLabel').hidden=true;$('lens').options.length=0;deviceId=''}
+ ++request;camReady=false;sourcePhoto=null;clearAnchor();detachStream();cameraGranted=false;
+ displayZoom(null);$('lensLabel').hidden=true;$('lens').options.length=0;
+ if(!keepChoices){mainId=deviceId=''}
 }
 function change(m){
  mode=m;world.classList.toggle('live',m!=='paper');world.classList.toggle('useCam',m==='camera');
@@ -1469,77 +1481,198 @@ function change(m){
 function paper(){stopCamera();change('paper')}
 function error(msg){mobileError(msg)}
 function stopStream(s){for(const track of s.getTracks())track.stop()}
-async function wideZoom(track){
- // No digital scaling or additional PTZ prompt. Use the lowest zoom already
- // exposed to this page. Some browsers provide only the camera's default.
+// A phone may expose one zoomable track, several separate lenses, or only its default.
+// Keep the full camera frame in all three cases. Never simulate a wide lens with CSS.
+let zoomPair=null,mainId='',cameraGranted=false;
+const zoomBar=$('zoomBar'),wideBtn=$('zoomWide'),mainBtn=$('zoomMain');
+function lensKind(label=''){
+ if(/front|facetime|selfie|前置|前摄|前攝|前面|avant|frontal|전면/i.test(label))return '前置';
+ if(/telephoto|长焦|望遠|長焦/i.test(label))return '长焦';
+ if(/macro|微距|depth|深度/i.test(label))return '其他';
+ if(/ultra[ _-]?wide|超广角|超廣角|超広角|0[.,][56]\s*[x×倍]|울트라 와이드|ultra grand.angle/i.test(label))return '超广角';
+ return /back|rear|environment|后置|後置|后摄|後攝|主摄|主攝|背面|arrière|rück/i.test(label)?'后置':'镜头'
+}
+function settings(track){try{return track.getSettings()||{}}catch(_){return {}}}
+function limited(work,ms,fallback){
+ let timer;
+ return Promise.race([work,new Promise(r=>{timer=setTimeout(()=>r(fallback),ms)})]).finally(()=>clearTimeout(timer))
+}
+async function availableLenses(){
  try{
-  const range=track.getCapabilities&&track.getCapabilities().zoom;
-  const curr=track.getSettings&&track.getSettings().zoom;
-  if(range&&Number.isFinite(range.min)&&range.min>0&&(!Number.isFinite(curr)||curr>range.min+.001)){
-    await track.applyConstraints({advanced:[{zoom:range.min}]})
-  }
+  const all=await limited(navigator.mediaDevices.enumerateDevices(),650,[]);
+  const ids=new Set();
+  return all.filter(d=>d.kind==='videoinput'&&d.deviceId&&!ids.has(d.deviceId)&&ids.add(d.deviceId))
+ }catch(_){return []}
+}
+function zoomRange(track){
+ try{
+  const z=track.getCapabilities().zoom;
+  if(z&&Number.isFinite(z.min)&&z.min>0&&typeof track.applyConstraints==='function')return z
  }catch(_){}
+ return null
 }
-async function lenses(track,key){
+async function applyZoom(track,value){
+ const atTarget=()=>abs(settings(track).zoom-value)<.015;
+ if(atTarget())return true;
  try{
-  const all=await navigator.mediaDevices.enumerateDevices();
-  if(key!==request)return;
-  const opts=$('lens'),list=all.filter(d=>d.kind==='videoinput'&&d.deviceId);
-  const items=list.filter((a,i)=>list.findIndex(d=>d.deviceId===a.deviceId)===i);
-  const id=track.getSettings&&track.getSettings().deviceId;
-  const current=items.find(d=>id?d.deviceId===id:d.label===track.label);
-  if(current)deviceId=current.deviceId;
-  opts.options.length=0;
-  if(!current)opts.add(new Option('当前镜头','',true,true));
-  for(const [i,d] of items.entries()){
-   const front=/front|facetime|前置|前置き|avant|frontal|전면/i.test(d.label);
-   const wide=/ultra[ -]?wide|超广角|超廣角|超広角|0[.,][56]×|울트라 와이드/i.test(d.label);
-   const kind=wide?'超广角':front?'前置':/telephoto|长焦|望遠|長焦/i.test(d.label)?'长焦':/back|rear|environment|后置|後置|背面|arrière|rück/i.test(d.label)?'后置':'镜头';
-   const label=(i+1)+' · '+kind+(d.label?'  '+d.label:'');
-   opts.add(new Option(label,d.deviceId,d===current,d===current))
-  }
-  $('lensLabel').hidden=items.length<2;opts.disabled=false;
- }catch(_){$('lensLabel').hidden=true}
+  await limited(track.applyConstraints({advanced:[{zoom:value}]}),600,null);
+  // Some WebViews accept the request but ignore it.
+  return atTarget();
+ }catch(_){return false}
 }
-async function camera(requested=''){
- const previous=deviceId;
+function displayZoom(pair){
+ zoomPair=pair;zoomBar.hidden=!pair;
+ if(!pair)return;
+ put(wideBtn,pair.label);
+ put(mainBtn,pair.mainLabel);
+ wideBtn.setAttribute('aria-pressed',String(pair.wide));
+ mainBtn.setAttribute('aria-pressed',String(!pair.wide));
+ wideBtn.disabled=mainBtn.disabled=false
+}
+function showLenses(list,id){
+ const opts=$('lens');opts.options.length=0;
+ const known=list.some(d=>d.deviceId===id);
+ if(!known)opts.add(new Option('当前镜头','',true,true));
+ list.forEach((d,i)=>{
+   const label=(i+1)+' · '+lensKind(d.label)+(d.label?'  '+d.label:'');
+   opts.add(new Option(label,d.deviceId,d.deviceId===id,d.deviceId===id))
+ });
+ $('lensLabel').hidden=list.length<2;opts.disabled=false
+}
+function rearOptions(track,list,requested){
+ const state=settings(track);
+ const current=list.find(d=>state.deviceId?d.deviceId===state.deviceId:
+   requested?d.deviceId===requested:track.label&&d.label===track.label);
+ const id=state.deviceId||current?.deviceId||requested;
+ const title=current?.label||track.label||'';
+ const kind=state.facingMode==='user'?'前置':lensKind(title);
+ const ultra=list.find(d=>lensKind(d.label)==='超广角');
+ const normal=list.filter(d=>lensKind(d.label)==='后置');
+ const primary=normal.find(d=>/主摄|主攝|main|wide[ -]?angle|1[×x]|广角|廣角/i.test(d.label))||normal[0];
+ return {id,kind,ultra,primary}
+}
+function detachStream(){
+ const old=stream;stream=null;video.srcObject=null;
+ if(old)for(const track of old.getTracks()){track.onended=null;track.stop()}
+}
+async function changeZoom(wide){
+ const pair=zoomPair,key=request;
+ if(!pair||!camReady||mode!=='camera'||phase!=='wait'||pair.wide===wide)return;
+ if(!pair.track)return camera(wide?pair.wideId:pair.mainId,wide?'wide':'main');
+ camReady=false;clearAnchor();wideBtn.disabled=mainBtn.disabled=$('lens').disabled=true;
+ const ok=await applyZoom(pair.track,wide?pair.min:1);
+ if(key!==request||pair!==zoomPair)return;
+ if(ok)pair.wide=wide;else note('镜头未切换，已保留当前视野');
+ displayZoom(pair);$('lens').disabled=false;scanStart=time;camReady=true
+}
+wideBtn.onclick=()=>changeZoom(true);
+mainBtn.onclick=()=>changeZoom(false);
+
+async function camera(requested='',choice='auto'){
+ const previous=deviceId,oldPair=zoomPair;
  stopCamera(!!requested);change('camera');const key=request;
  $('lens').disabled=true;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){error(inWeChat?'请点右上角「···」，在浏览器中打开':'请用系统浏览器打开 HTTPS 网页');return}
- // A WebView can leave a permission prompt unresolved indefinitely.
  const timeout=setTimeout(()=>{if(key===request&&!camReady)error(inWeChat?'请点右上角「···」，在浏览器中打开':'相机启动超时，请重试')},15000);
+ const denied=e=>e.name==='NotAllowedError'||e.name==='SecurityError';
+ let openedId='';
  const open=async(id,plain=false)=>{
   const v=id?{deviceId:{exact:id}}:{facingMode:{ideal:'environment'}};
   if(!plain)Object.assign(v,{width:{ideal:1280},height:{ideal:960},resizeMode:{ideal:'none'}});
-  return navigator.mediaDevices.getUserMedia({audio:false,video:v})
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:v});
+  if(key!==request){stopStream(s);return null}
+  openedId=id;
+  const track=s.getVideoTracks()[0];stream=s;cameraGranted=true;
+  if(document.hidden){pauseCamera();return null}
+  video.muted=true;video.playsInline=true;video.srcObject=s;
+  track.onended=()=>{if(key===request&&stream===s)error('取景已中断')};
+  await video.play();
+  return key===request?track:null
+ };
+ // Release the previous track before switching: many mobile browsers allow only one.
+ // Recover in the same request so a paired desktop never loses its session.
+ const replace=async(id,backup)=>{
+  detachStream();
+  try{
+   const track=await open(id);
+   if(!track)return null;
+   const cfg=settings(track);
+   if(!requested&&cfg.facingMode==='user')throw Error('lens unavailable');
+   if(cfg.deviceId&&cfg.deviceId!==id){
+    // The browser may keep streaming the original camera. Preserve the live track.
+    if(cfg.deviceId!==backup)throw Error('lens unavailable');
+    choice=oldPair?.wide?'wide':'main';note('已保留原镜头')
+   }
+   return track
+  }catch(e){
+   if(key!==request||denied(e))throw e;
+   detachStream();
+   let track;
+   try{track=await open(backup,true)}
+   catch(err){
+    if(!backup||key!==request||denied(err))throw err;
+    detachStream();track=await open('',true)
+   }
+   if(key===request){
+    choice=oldPair?.wide?'wide':'main';
+    note('已切回原镜头')
+   }
+   return track
+  }
  };
  try{
-  let s;
-  try{s=await open(requested)}
-  catch(e){
-   if(key!==request)return;
-   if(e.name==='NotAllowedError'||e.name==='SecurityError')throw e;
-   if(!requested&&e.name!=='OverconstrainedError'&&e.name!=='TypeError')throw e;
-   try{s=await open(requested?previous:'',true)}
-   catch(err){
-    if(!requested||!previous||key!==request||err.name==='NotAllowedError')throw err;
-    s=await open('',true)
+  let track;
+  if(requested)track=await replace(requested,previous);
+  else{
+   try{track=await open('')}
+   catch(e){
+    if(key!==request||!['OverconstrainedError','TypeError'].includes(e.name))throw e;
+    detachStream();track=await open('',true)
    }
-   if(requested)note('已切回原镜头')
   }
-  if(key!==request){stopStream(s);return}
-  const track=s.getVideoTracks()[0];stream=s;video.srcObject=s;
-  video.muted=true;video.playsInline=true;
-  track.onended=()=>{if(key===request)error('取景已中断')};
-  await video.play();if(key!==request)return;
-  await Promise.race([wideZoom(track),new Promise(resolve=>setTimeout(resolve,430))]);if(key!==request)return;
-  scanStart=time;camReady=true;lenses(track,key);
+  if(!track||key!==request)return;
+  const list=await availableLenses();
+  if(key!==request)return;
+  let info=rearOptions(track,list,openedId);
+  const tune=async()=>{
+   const range=zoomRange(track);
+   if(!range||info.kind==='前置')return null;
+   const adjustable=range.min<.99&&range.max>=1;
+   const target=adjustable&&choice==='main'?1:range.min;
+   const verified=await applyZoom(track,target);
+   if(!verified||!adjustable)return null;
+   if(target===1&&oldPair?.wideId&&oldPair.mainId===info.id)return null;
+   return {track,min:range.min,label:Number(range.min.toFixed(2))+'×',mainLabel:'1×',wide:target<1}
+  };
+  let pair=await tune();
+  if(key!==request)return;
+  if(!requested){
+   mainId=(info.kind==='后置'||info.kind==='镜头')?info.id:'';
+   if(!mainId)mainId=info.primary?.deviceId||'';
+   const better=info.ultra||(['其他','长焦','前置'].includes(info.kind)&&info.primary);
+   if(!pair&&better&&better.deviceId!==info.id&&info.kind!=='超广角'){
+    track=await replace(better.deviceId,info.id);
+    if(!track||key!==request)return;
+    info=rearOptions(track,list,openedId);
+    pair=await tune();
+    if(key!==request)return
+   }
+  }
+  deviceId=info.id;
+  if(!pair&&info.ultra&&mainId&&info.ultra.deviceId!==mainId&&
+     (deviceId===mainId||deviceId===info.ultra.deviceId)){
+   const ratio=/0[.,]([56])\s*[×x倍]/i.exec(info.ultra.label);
+   pair={wideId:info.ultra.deviceId,mainId,wide:deviceId===info.ultra.deviceId,
+    label:ratio?'0.'+ratio[1]+'×':'超广角',mainLabel:'主摄'}
+  }
+  showLenses(list,deviceId);displayZoom(pair);
+  scanStart=time;camReady=true
  }catch(e){
   if(key!==request)return;
-  error(e.name==='NotAllowedError'||e.name==='SecurityError'?'请在浏览器中允许相机权限':e.name==='NotFoundError'?'未找到摄像头':'请先关闭其他占用相机的应用')
+  error(denied(e)?'请在浏览器中允许相机权限':e.name==='NotFoundError'?'未找到摄像头':'请先关闭其他占用相机的应用')
  }finally{clearTimeout(timeout)}
 }
-$('lens').onchange=e=>{if(e.target.value&&e.target.value!==deviceId)camera(e.target.value)};
+$('lens').onchange=e=>{if(e.target.value&&e.target.value!==deviceId)camera(e.target.value,'main')};
 $('auto').onclick=()=>{
  automatic=!automatic;$('auto').setAttribute('aria-pressed',String(automatic));
  flight=-1;autoStart=quad?time:-1;autoHits=0;toast=-30;sound('tap')
@@ -1592,7 +1725,7 @@ $('shot').onclick=()=>{
 };
 function pauseCamera(){
  Chime.clear();
- if(mode==='camera'&&(!selecting||camReady)){
+ if(mode==='camera'&&(!selecting||camReady||cameraGranted)){
   paper();selecting=false;showLobby('桂花入笺')
  }
 }
